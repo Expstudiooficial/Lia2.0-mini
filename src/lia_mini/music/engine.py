@@ -1,0 +1,258 @@
+"""M-1: code-only music synthesis and composition (numpy). No samples, no trained weights."""
+import numpy as np
+
+SR = 44100
+NOTE = {"C": 0, "C#": 1, "D": 2, "D#": 3, "E": 4, "F": 5, "F#": 6, "G": 7, "G#": 8, "A": 9, "A#": 10, "B": 11}
+MINOR = [0, 2, 3, 5, 7, 8, 10]
+MAJOR = [0, 2, 4, 5, 7, 9, 11]
+
+
+def hz(m):
+    return 440.0 * 2 ** ((m - 69) / 12)
+
+
+def env_adsr(n, a, d, s, r, sr=SR):
+    t = np.arange(n) / sr
+    dur = n / sr
+    e = np.where(t < a, t / max(a, 1e-4), s + (1 - s) * np.exp(-(t - a) / max(d, 1e-3)))
+    rel = np.clip((dur - t) / max(r, 1e-3), 0, 1)
+    return e * rel
+
+
+# ------------------------------------------------------------------ instruments
+def piano(m, dur, vel=0.7, rng=None):
+    rng = rng or np.random.default_rng(int(m))
+    f = hz(m)
+    n = int((dur + 2.2 * (1.2 - m / 127)) * SR)
+    t = np.arange(n) / SR
+    B = 0.00012 * (f / 261.6) ** 1.6 + 0.00004
+    out = np.zeros(n)
+    nh = int(min(28, (SR / 2.2) / f))
+    for h in range(1, nh + 1):
+        fh = f * h * np.sqrt(1 + B * h * h)
+        amp = (1.0 / h ** (0.85 - 0.25 * vel)) * abs(np.sin(np.pi * h * 0.115)) * (1 + 0.6 * vel * (h > 3))
+        d1 = (0.9 + 0.004 * f) * (1 + 0.55 * h)
+        d2 = d1 / 5
+        for det, w in ((0.0, 0.5), (0.35, 0.3), (-0.4, 0.3)):  # three strings, slight beating
+            ph = rng.uniform(0, 2 * np.pi)
+            out += w * amp * np.sin(2 * np.pi * fh * 2 ** (det / 1200) * t + ph) * (0.65 * np.exp(-t * d1) + 0.35 * np.exp(-t * d2))
+    # hammer thump + noise
+    nz = rng.standard_normal(n) * np.exp(-t * 90) * 0.05 * vel
+    nz = np.convolve(nz, np.ones(6) / 6, "same")
+    out += nz + 0.12 * np.sin(2 * np.pi * f * 0.5 * t) * np.exp(-t * 14) * vel
+    out *= np.minimum(1, t * 400) * np.clip((dur + 1.6 - t) / 1.6, 0, 1) ** 1.3 if dur > 0 else 1
+    return out * (0.2 + 0.8 * vel) * 0.4
+
+
+def pad(m, dur, vel=0.6, bright=0.5):
+    f = hz(m)
+    n = int((dur + 1.2) * SR)
+    t = np.arange(n) / SR
+    out = np.zeros(n)
+    nh = int(min(40, 9000 / f))
+    for det in (-9, -3, 4, 10):
+        fd = f * 2 ** (det / 1200)
+        vib = 1 + 0.0012 * np.sin(2 * np.pi * (4.7 + det * 0.03) * t) * np.minimum(1, t)
+        ph = 2 * np.pi * np.cumsum(fd * vib) / SR
+        for h in range(1, nh + 1):
+            out += np.sin(h * ph + h * det) / h * np.exp(-h * f / (2500 + 9000 * bright))
+    e = env_adsr(n, 0.6, 0.5, 0.85, 1.0)
+    return out * e * 0.07 * (0.4 + vel)
+
+
+def strings(m, dur, vel=0.6):
+    return pad(m, dur, vel, 0.75) * 1.2
+
+
+def bass(m, dur, vel=0.8):
+    f = hz(m)
+    n = int((dur + 0.3) * SR)
+    t = np.arange(n) / SR
+    out = np.sin(2 * np.pi * f * t) + 0.45 * np.sin(4 * np.pi * f * t) * np.exp(-t * 4) + 0.2 * np.sin(6 * np.pi * f * t) * np.exp(-t * 8)
+    return out * env_adsr(n, 0.008, 0.25, 0.6, 0.15) * 0.5 * vel
+
+
+def pluck(m, dur, vel=0.7):
+    """Karplus-Strong string with period-wise vectorised recursion."""
+    f = hz(m)
+    P = int(round(SR / f))
+    n = int((dur + 1.5) * SR)
+    rng = np.random.default_rng(int(m) * 7)
+    buf = rng.uniform(-1, 1, P)
+    buf = np.convolve(buf, np.ones(3) / 3, "same")
+    out = np.zeros(n)
+    cur = buf.copy()
+    decay = 0.9965 ** (1 + f / 400)
+    for i in range(0, n, P):
+        seg = cur[: min(P, n - i)]
+        out[i:i + len(seg)] = seg
+        cur = decay * 0.5 * (cur + np.roll(cur, 1))
+    return out * 0.5 * vel * np.clip((dur + 1.0 - np.arange(n) / SR), 0, 1)
+
+
+def kick(vel=1.0):
+    n = int(0.5 * SR)
+    t = np.arange(n) / SR
+    fr = 48 + 110 * np.exp(-t * 28)
+    ph = 2 * np.pi * np.cumsum(fr) / SR
+    return (np.sin(ph) * np.exp(-t * 7.5) + 0.3 * np.random.default_rng(1).standard_normal(n) * np.exp(-t * 120)) * vel * 0.9
+
+
+def snare(vel=0.8):
+    n = int(0.35 * SR)
+    t = np.arange(n) / SR
+    rng = np.random.default_rng(2)
+    nz = rng.standard_normal(n)
+    nz = nz - np.convolve(nz, np.ones(8) / 8, "same")  # crude high-pass
+    return (nz * np.exp(-t * 20) * 0.6 + np.sin(2 * np.pi * 190 * t) * np.exp(-t * 28) * 0.5) * vel * 0.6
+
+
+def hat(vel=0.5, open_=False):
+    n = int((0.25 if open_ else 0.06) * SR)
+    t = np.arange(n) / SR
+    nz = np.random.default_rng(3 + open_).standard_normal(n)
+    nz = np.diff(nz, prepend=0)
+    return nz * np.exp(-t * (14 if open_ else 70)) * vel * 0.18
+
+
+# ------------------------------------------------------------------ effects
+def reverb_ir(seconds=2.6, seed=5, damp=3500):
+    rng = np.random.default_rng(seed)
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    ir = np.stack([rng.standard_normal(n), rng.standard_normal(n)], 1) * np.exp(-t * 2.6)[:, None]
+    # darken the tail progressively
+    spec = np.fft.rfft(ir, axis=0)
+    fr = np.fft.rfftfreq(n, 1 / SR)
+    spec *= (1 / (1 + (fr / damp) ** 2))[:, None]
+    ir = np.fft.irfft(spec, n, axis=0)
+    ir[: int(0.012 * SR)] *= np.linspace(0, 1, int(0.012 * SR))[:, None]
+    return ir / np.sqrt((ir ** 2).sum())
+
+
+def fft_conv(x, ir):
+    n = len(x) + len(ir) - 1
+    N = 1 << (n - 1).bit_length()
+    return np.stack([np.fft.irfft(np.fft.rfft(x[:, c], N) * np.fft.rfft(ir[:, c], N), N)[:n] for c in range(2)], 1)
+
+
+# ------------------------------------------------------------------ composition
+STYLES = {
+    "piano":     dict(bpm=76, minor=True, prog=[0, 5, 2, 6], drums=False, pad=True, bass=True, swing=0.0),
+    "lofi":      dict(bpm=78, minor=True, prog=[1, 4, 0, 5], drums=True, pad=True, bass=True, swing=0.18),
+    "cinematic": dict(bpm=68, minor=True, prog=[0, 5, 2, 6], drums=False, pad=True, bass=True, swing=0.0),
+    "happy":     dict(bpm=104, minor=False, prog=[0, 4, 5, 3], drums=True, pad=True, bass=True, swing=0.05),
+}
+
+
+def _chord(scale, root_midi, degree, seventh=True):
+    notes = []
+    for k in (0, 2, 4, 6) if seventh else (0, 2, 4):
+        d = degree + k
+        notes.append(root_midi + scale[d % 7] + 12 * (d // 7))
+    return notes
+
+
+def compose(style="piano", key="A", bars=16, seed=1):
+    S = STYLES[style]
+    rng = np.random.default_rng(seed)
+    scale = MINOR if S["minor"] else MAJOR
+    root = 48 + NOTE[key]
+    beat = 60 / S["bpm"]
+    events = []  # (time, dur, instr, midi, vel, pan)
+    prog = S["prog"]
+    # melody motif: scale-degree walk with fixed rhythm cell, varied each phrase
+    cells = [[(0, 1.5), (1.5, .5), (2, 1), (3, 1)], [(0, 1), (1, 1), (2, 2)], [(0, .5), (.5, .5), (1, 1.5), (2.5, .5), (3, 1)]]
+    motif = [int(x) for x in rng.choice([0, 2, 4, 1, 3, 5, 4, 2], 6)]
+    deg = 4
+    for bar in range(bars):
+        t0 = bar * 4 * beat
+        ch = prog[bar % len(prog)]
+        notes = _chord(scale, root, ch)
+        sw = S["swing"]
+        # left hand: broken chord, low register
+        low = [n - 12 for n in notes]
+        pattern = [0, 2, 1, 3, 2, 1, 3, 2]
+        if bar < 2 or bar >= bars - 2:
+            pattern = [0, 2, 1, 2, 0, 2, 1, 2]
+        for i, k in enumerate(pattern):
+            tt = t0 + i * 0.5 * beat + (sw * 0.5 * beat if i % 2 else 0)
+            events.append((tt, 1.4 * beat, "piano", low[k % 4] if k < 3 else low[0] + 12, 0.42 + 0.1 * (i % 4 == 0) + rng.uniform(-.04, .04), -0.15))
+        # right hand melody from bar 2
+        if bar >= 2 and bar < bars - 1:
+            cell = cells[(bar // 2) % len(cells)]
+            for j, (off, d) in enumerate(cell):
+                step = motif[(bar + j) % len(motif)] - 2
+                deg = int(np.clip(deg + step * (1 if (bar + j) % 3 else -1), 2, 11))
+                # land on chord tones at phrase ends
+                if j == len(cell) - 1:
+                    deg = min([ch + k for k in (0, 2, 4, 7, 9) if ch + k >= 3] or [deg], key=lambda x: abs(x - deg))
+                m = root + 12 + scale[deg % 7] + 12 * (deg // 7)
+                tt = t0 + off * beat + rng.uniform(-0.012, 0.012)
+                events.append((tt, d * beat * 1.1, "piano", m, 0.62 + 0.12 * (off == 0) + rng.uniform(-.05, .05), 0.12))
+        elif bar == bars - 1:
+            events.append((t0, 4 * beat, "piano", root + 12 + scale[0], 0.6, 0.1))
+            events.append((t0, 4 * beat, "piano", root + scale[0], 0.5, -0.1))
+        if S["pad"] and bar >= 4 and bar < bars - 1:
+            for k, nn in enumerate(notes[:3]):
+                events.append((t0, 4 * beat, "pad", nn + (12 if bar >= 8 else 0), 0.5, (k - 1) * 0.5))
+        if S["pad"] and bar >= 8 and bar < bars - 1:
+            events.append((t0, 4 * beat, "strings", notes[1] + 12, 0.55, 0.3))
+        if S["bass"] and bar >= 4 and bar < bars - 1:
+            events.append((t0, 2 * beat, "bass", notes[0] - 24, 0.8, 0))
+            events.append((t0 + 2.5 * beat, 1.2 * beat, "bass", notes[2] - 24 if bar % 2 else notes[0] - 24, 0.65, 0))
+        if S["drums"] and bar >= 4 and bar < bars - 1:
+            for i in range(8):
+                tt = t0 + i * 0.5 * beat + (sw * 0.5 * beat if i % 2 else 0)
+                events.append((tt, 0.1, "hat", 0, 0.35 + 0.25 * (i % 2 == 0), 0.2))
+            events.append((t0, .3, "kick", 0, 1.0, 0))
+            events.append((t0 + 2.5 * beat, .3, "kick", 0, 0.8, 0))
+            events.append((t0 + 1 * beat, .3, "snare", 0, 0.8, 0))
+            events.append((t0 + 3 * beat, .3, "snare", 0, 0.8, 0))
+    return events, S["bpm"], bars * 4 * beat
+
+
+def render(events, total, seed=1, reverb=0.28):
+    n = int((total + 5) * SR)
+    dry = np.zeros((n, 2))
+    wet = np.zeros((n, 2))
+    rng = np.random.default_rng(seed)
+    for t, dur, inst, m, vel, pan in events:
+        if inst == "piano":
+            s = piano(m, dur, vel, rng)
+        elif inst == "pad":
+            s = pad(m, dur, vel)
+        elif inst == "strings":
+            s = strings(m, dur, vel)
+        elif inst == "bass":
+            s = bass(m, dur, vel)
+        elif inst == "pluck":
+            s = pluck(m, dur, vel)
+        elif inst == "kick":
+            s = kick(vel)
+        elif inst == "snare":
+            s = snare(vel)
+        else:
+            s = hat(vel)
+        i = int(t * SR)
+        L = min(len(s), n - i)
+        if L <= 0:
+            continue
+        gl, gr = np.sqrt((1 - pan) / 2), np.sqrt((1 + pan) / 2)
+        dry[i:i + L, 0] += s[:L] * gl
+        dry[i:i + L, 1] += s[:L] * gr
+        send = 0.0 if inst in ("kick", "bass") else (0.55 if inst in ("pad", "strings") else 1.0)
+        wet[i:i + L, 0] += s[:L] * gl * send
+        wet[i:i + L, 1] += s[:L] * gr * send
+    rv = fft_conv(wet, reverb_ir())[:n]
+    mix = dry + reverb * rv * 1.6
+    # gentle bus compression / saturation, fade, normalise to -1 dBFS
+    mix = np.tanh(mix * 1.15) / np.tanh(1.15)
+    mix *= np.clip((total + 3.5 - np.arange(n) / SR) / 3.0, 0, 1)[:, None]
+    mix /= max(np.abs(mix).max(), 1e-9) / 0.89
+    return mix
+
+
+def make(style="piano", key="A", bars=16, seed=1):
+    ev, bpm, total = compose(style, key, bars, seed)
+    return render(ev, total, seed), bpm

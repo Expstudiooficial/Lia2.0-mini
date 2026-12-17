@@ -54,6 +54,8 @@ def generate(prompt, seed=None, size=(1280, 720), quality="standard", progress=N
         s = min(1.0, 640 / W)
         W, H = max(64, int(W * s)), max(64, int(H * s))
     ss = {"draft": 1, "standard": 1, "high": 2}.get(quality, 1)
+    if quality != "draft" and ("city" in P.look.scene or P.look.scene in ("space", "abstract")):
+        ss = 2 if quality == "standard" else 3  # cheap 2-D scenes: supersample to remove jaggies
     sun_xy = None
     if lk.scene == "landscape":
         from .landscape import LandscapeRenderer
@@ -87,6 +89,11 @@ def generate(prompt, seed=None, size=(1280, 720), quality="standard", progress=N
             hdr = _downsample(fn(lk, seed, (W * ss, H * ss), quality), ss)
         else:
             hdr = fn(lk, seed, (W, H), quality)
+    if lk.extras.get("display_referred"):
+        rng = np.random.default_rng(seed + 9)
+        rgb = np.clip(np.round((hdr + (rng.random(hdr.shape[:2] + (1,)) - rng.random(hdr.shape[:2] + (1,))) / 255) * 255), 0, 255).astype(np.uint8)
+        return ImageResult(rgb, prompt, seed, lk, explain(P, seed), time.time() - t0,
+                           {"size": (W, H), "quality": quality, "understood": P.understood, "unknown_words": sorted(set(P.unknown))})
     rgb = post.finish(hdr, lk, seed, sun_xy)
     if ss == 1:
         rgb = _fxaa(rgb)

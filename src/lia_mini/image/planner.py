@@ -63,7 +63,7 @@ LEX = {
     "wide": "panorama panoramic wide ultrawide cinematic",
     "square": "square",
     "portrait": "portrait vertical tall",
-    "character": "character person man woman male female boy girl guy lady human warrior knight hero heroine portrait model",
+    "character": "character person man woman male female boy girl guy lady human warrior knight hero heroine portrait model headshot selfie face",
 }
 COLORS = {  # word -> hue 0..1 plus an rgb grade tint
     "red": (0.0, (1.12, 0.95, 0.92)), "crimson": (0.97, (1.12, 0.93, 0.93)), "orange": (0.07, (1.1, 1.0, 0.9)),
@@ -81,13 +81,13 @@ for _c, _ws in LEX.items():
     for _w in _ws.split():
         _WORD2CONCEPT.setdefault(_w, []).append(_c)
 _ALL = sorted(set(_WORD2CONCEPT) | set(COLORS) | {"cloud", "clouds", "tree", "trees", "water", "seed"})
-STOP = set("a an the of in on at with and or to for from by is are be it its this that some very over under into near above below scene image picture photo render painting art illustration view beautiful amazing stunning hyperrealistic realistic detailed ultra hd 4k 8k masterpiece high quality make generate create draw show me please about like style".split())
+STOP = set("shirt pants jeans dress skirt jacket coat hat suit sweater hoodie shoes boots top blouse tshirt gown cape robe armor armour scarf glasses beard old young elderly smiling happy sad angry standing sitting walking a an the of in on at with and or to for from by is are be it its this that some very over under into near above below scene image picture photo render painting art illustration view beautiful amazing stunning hyperrealistic realistic detailed ultra hd 4k 8k masterpiece high quality make generate create draw show me please about like style".split())
 
 
 def _repair(word):
     if word in _WORD2CONCEPT or word in COLORS or word in STOP or len(word) < 4:
         return word, False
-    m = difflib.get_close_matches(word, _ALL, 1, 0.82)
+    m = [c for c in difflib.get_close_matches(word, _ALL, 3, 0.86) if c[0] == word[0]]
     return (m[0], True) if m else (word, False)
 
 
@@ -152,7 +152,11 @@ def plan(prompt, seed=0):
         female = bool(re.search(r"\b(female|woman|girl|lady|heroine|she|her)\b", low))
         lk.extras["female"] = female
         lk.extras["words"] = list(toks)
-        lk.extras["closeup"] = "portrait" in toks or "face" in toks or "closeup" in toks
+        lk.extras["view"] = ("close" if ({"portrait", "face", "closeup", "headshot", "selfie"} & set(toks)) else
+                             "bust" if ({"bust", "upper", "halfbody"} & set(toks)) else "full")
+        st = ({"illustration", "painting", "painted", "drawing", "drawn", "anime", "cartoon", "comic", "manga", "sketch", "2d"} & set(toks))
+        if st:
+            lk.extras["style2d"] = ("cel" if ({"anime", "cartoon", "comic", "manga"} & st) else "painted")
     elif has("space"):
         lk.scene = "space"
     elif has("city") or ("neon" in concepts and not has("mountain", "forest", "ocean", "lake", "desert", "island")):

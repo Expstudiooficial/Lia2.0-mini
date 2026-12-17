@@ -63,6 +63,7 @@ LEX = {
     "wide": "panorama panoramic wide ultrawide cinematic",
     "square": "square",
     "portrait": "portrait vertical tall",
+    "character": "character person man woman male female boy girl guy lady human warrior knight hero heroine portrait model",
 }
 COLORS = {  # word -> hue 0..1 plus an rgb grade tint
     "red": (0.0, (1.12, 0.95, 0.92)), "crimson": (0.97, (1.12, 0.93, 0.93)), "orange": (0.07, (1.1, 1.0, 0.9)),
@@ -101,6 +102,7 @@ class Plan:
         self.unknown = []
         self.concepts = {}
         self.size = None
+        self.understood = True
 
     def note(self, kind, text):
         self.notes.append((kind, text))
@@ -144,7 +146,14 @@ def plan(prompt, seed=0):
     has = lambda *cs: any(c in concepts for c in cs)
 
     # ---------- scene family
-    if has("space"):
+    low = prompt.lower()
+    if "character" in concepts and not has("space", "city"):
+        lk.scene = "character"
+        female = bool(re.search(r"\b(female|woman|girl|lady|heroine|she|her)\b", low))
+        lk.extras["female"] = female
+        lk.extras["words"] = list(toks)
+        lk.extras["closeup"] = "portrait" in toks or "face" in toks or "closeup" in toks
+    elif has("space"):
         lk.scene = "space"
     elif has("city") or ("neon" in concepts and not has("mountain", "forest", "ocean", "lake", "desert", "island")):
         lk.scene = "city"
@@ -153,6 +162,12 @@ def plan(prompt, seed=0):
     else:
         lk.scene = "landscape"
     P.note("scene", f"scene family: {lk.scene}")
+    understood = any(c in concepts for c in ("space", "city", "abstract", "character", "mountain", "hills", "forest", "lake", "ocean", "island",
+                                             "desert", "mesa", "volcano", "winter", "autumn", "spring", "summer", "sunset", "sunrise", "night", "aurora"))
+    P.understood = understood
+    if not understood:
+        P.note("warning", "I can only draw landscapes, cityscapes, space, abstract art and stylised human figures. "
+               "Nothing in this prompt matched, so the result below is NOT what you asked for: " + ", ".join(sorted(set(P.unknown))[:8]))
 
     # ---------- time of day
     sun_front = rng.choice([-1, 1]) * rng.uniform(8, 38)
@@ -283,8 +298,9 @@ def plan(prompt, seed=0):
     if has("neon"):
         lk.style = "neon"
 
+    if lk.terrain == "dunes" and lk.scene == "landscape" and lk.sun_elev > 28:
+        lk.sun_elev, lk.sun_azim = 24.0, 60.0  # raking light shows the dune ridges
     if lk.sun_elev < -8 and lk.scene == "landscape":
-        lk.exposure *= 1.55
         lk.cloud_cover = min(lk.cloud_cover, 0.35)
     # ---------- mood / grade
     if has("calm"):
@@ -320,7 +336,8 @@ def plan(prompt, seed=0):
         lk.cam_height = 1.0 + 1.0 * rng.random()
         lk.horizon = rng.uniform(0.40, 0.50)
         if lk.trees != "none":
-            lk.cam_height += 0.6
+            lk.cam_height += 1.6
+            lk.horizon = rng.uniform(0.5, 0.58)
         lk.fov = rng.uniform(56, 68)
         lk.fog = max(lk.fog, 0.012) if lk.fog <= 0.012 else lk.fog
     elif lk.scene == "city":

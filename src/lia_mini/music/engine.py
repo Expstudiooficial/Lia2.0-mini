@@ -153,66 +153,96 @@ def _chord(scale, root_midi, degree, seventh=True):
     return notes
 
 
+def _voice_lead(prev, notes):
+    """Pick the inversion of `notes` (pitch classes) closest to the previous voicing."""
+    base = [n % 12 for n in notes[:3]]
+    best, bd = None, 1e9
+    for inv in range(3):
+        for octv in (48, 60):
+            v = sorted(base[(i + inv) % 3] + octv + (12 if (i + inv) >= 3 else 0) for i in range(3))
+            v = [x if x >= octv else x + 12 for x in v]
+            d = sum(abs(a - b) for a, b in zip(sorted(prev), sorted(v))) if prev else 0
+            if d < bd:
+                best, bd = sorted(v), d
+    return best
+
+
 def compose(style="piano", key="A", bars=16, seed=1):
     S = STYLES[style]
     rng = np.random.default_rng(seed)
     scale = MINOR if S["minor"] else MAJOR
     root = 48 + NOTE[key]
     beat = 60 / S["bpm"]
-    events = []  # (time, dur, instr, midi, vel, pan)
+    events = []
     prog = S["prog"]
-    # melody motif: scale-degree walk with fixed rhythm cell, varied each phrase
-    cells = [[(0, 1.5), (1.5, .5), (2, 1), (3, 1)], [(0, 1), (1, 1), (2, 2)], [(0, .5), (.5, .5), (1, 1.5), (2.5, .5), (3, 1)]]
-    motif = [int(x) for x in rng.choice([0, 2, 4, 1, 3, 5, 4, 2], 6)]
-    deg = 4
+    sw = S["swing"]
+    # two-bar phrase templates (offset in beats, length, scale-step); A A' B A'' form
+    phrases = [
+        [(0, 1.5, 0), (1.5, .5, 1), (2, 1.5, 2), (3.5, .5, 1), (4, 2, 0), (6, 1, -1), (7, 1, 0)],
+        [(0, 1, 2), (1, 1, 1), (2, 1, 0), (3, 1, 1), (4, 1.5, 2), (5.5, .5, 3), (6, 2, 2)],
+        [(0, .5, 0), (.5, .5, 2), (1, 1, 4), (2, 2, 3), (4, 1, 2), (5, 1, 1), (6, 2, 0)],
+    ]
+    form = [0, 0, 1, 0, 2, 2, 1, 0]
+    anchor = int(rng.integers(2, 5))
+    prev_v = None
     for bar in range(bars):
         t0 = bar * 4 * beat
         ch = prog[bar % len(prog)]
         notes = _chord(scale, root, ch)
-        sw = S["swing"]
-        # left hand: broken chord, low register
-        low = [n - 12 for n in notes]
-        pattern = [0, 2, 1, 3, 2, 1, 3, 2]
-        if bar < 2 or bar >= bars - 2:
-            pattern = [0, 2, 1, 2, 0, 2, 1, 2]
-        for i, k in enumerate(pattern):
-            tt = t0 + i * 0.5 * beat + (sw * 0.5 * beat if i % 2 else 0)
-            events.append((tt, 1.4 * beat, "piano", low[k % 4] if k < 3 else low[0] + 12, 0.42 + 0.1 * (i % 4 == 0) + rng.uniform(-.04, .04), -0.15))
-        # right hand melody from bar 2
-        if bar >= 2 and bar < bars - 1:
-            cell = cells[(bar // 2) % len(cells)]
-            for j, (off, d) in enumerate(cell):
-                step = motif[(bar + j) % len(motif)] - 2
-                deg = int(np.clip(deg + step * (1 if (bar + j) % 3 else -1), 2, 11))
-                # land on chord tones at phrase ends
-                if j == len(cell) - 1:
-                    deg = min([ch + k for k in (0, 2, 4, 7, 9) if ch + k >= 3] or [deg], key=lambda x: abs(x - deg))
-                m = root + 12 + scale[deg % 7] + 12 * (deg // 7)
-                tt = t0 + off * beat + rng.uniform(-0.012, 0.012)
-                events.append((tt, d * beat * 1.1, "piano", m, 0.62 + 0.12 * (off == 0) + rng.uniform(-.05, .05), 0.12))
-        elif bar == bars - 1:
-            events.append((t0, 4 * beat, "piano", root + 12 + scale[0], 0.6, 0.1))
+        voicing = _voice_lead(prev_v, notes)
+        prev_v = voicing
+        arc = np.sin(np.pi * min(bar / max(bars - 1, 1), 1)) ** 0.7  # dynamic arc across the piece
+        # left hand: bass note + broken chord, varied pattern each 4 bars
+        pat = ([0, 1, 2, 1, 2, 1, 2, 1], [0, 2, 1, 2, 0, 2, 1, 2], [0, 1, 2, 1, 0, 1, 2, 1])[(bar // 4) % 3]
+        events.append((t0, 3.6 * beat, "piano", notes[0] - 24, 0.5 + 0.1 * arc, -0.2))
+        for i, k in enumerate(pat):
+            tt = t0 + i * 0.5 * beat + (sw * 0.5 * beat if i % 2 else 0) + rng.uniform(-.008, .008)
+            events.append((tt, 1.3 * beat, "piano", voicing[k] - 12, (0.34 + 0.1 * (i % 4 == 0) + 0.12 * arc) + rng.uniform(-.03, .03), -0.15))
+        # right hand: phrase form, rests, climax octave
+        if 2 <= bar < bars - 2:
+            ph = phrases[form[((bar - 2) // 2) % len(form)]]
+            second = (bar % 2 == 1)
+            for off, d, step in ph:
+                if (off >= 4) != second:
+                    continue
+                if rng.random() < 0.08:
+                    continue  # breathing room
+                deg = anchor + step + (ch % 3 == 0) * 1 + (ch >= 4)
+                deg = int(np.clip(deg, 0, 10))
+                m_ = root + 12 + scale[deg % 7] + 12 * (deg // 7)
+                vel = 0.5 + 0.2 * arc + 0.08 * (off % 2 == 0) + rng.uniform(-.04, .04)
+                tt = t0 + (off - (4 if second else 0)) * beat + rng.uniform(-.012, .012)
+                events.append((tt, d * beat * 1.15, "piano", m_, vel, 0.12))
+                if arc > 0.85 and d >= 1.5:
+                    events.append((tt, d * beat * 1.1, "piano", m_ + 12, vel * 0.55, 0.2))
+        elif bar >= bars - 2:
+            tone = root + 12 + scale[0 if bar == bars - 1 else 2]
+            events.append((t0, 4 * beat, "piano", tone, 0.55, 0.1))
             events.append((t0, 4 * beat, "piano", root + scale[0], 0.5, -0.1))
-        if S["pad"] and bar >= 4 and bar < bars - 1:
-            for k, nn in enumerate(notes[:3]):
-                events.append((t0, 4 * beat, "pad", nn + (12 if bar >= 8 else 0), 0.5, (k - 1) * 0.5))
-        if S["pad"] and bar >= 8 and bar < bars - 1:
-            events.append((t0, 4 * beat, "strings", notes[1] + 12, 0.55, 0.3))
-        if S["bass"] and bar >= 4 and bar < bars - 1:
+        if S["pad"] and 4 <= bar < bars - 1:
+            for k, nn in enumerate(voicing):
+                events.append((t0, 4.2 * beat, "pad", nn + (12 if bar >= 8 else 0), 0.42 + 0.15 * arc, (k - 1) * 0.55))
+        if S["pad"] and 8 <= bar < bars - 1:
+            events.append((t0, 4.2 * beat, "strings", voicing[2] + 12, 0.5 + 0.1 * arc, 0.35))
+            events.append((t0, 4.2 * beat, "strings", voicing[0] + 12, 0.45, -0.35))
+        if S["bass"] and 4 <= bar < bars - 1:
             events.append((t0, 2 * beat, "bass", notes[0] - 24, 0.8, 0))
-            events.append((t0 + 2.5 * beat, 1.2 * beat, "bass", notes[2] - 24 if bar % 2 else notes[0] - 24, 0.65, 0))
-        if S["drums"] and bar >= 4 and bar < bars - 1:
+            events.append((t0 + 2.5 * beat, 1.2 * beat, "bass", (notes[2] if bar % 2 else notes[0]) - 24, 0.65, 0))
+        if style in ("lofi", "happy") and bar >= 6 and bar < bars - 1:
+            for i in range(8):
+                events.append((t0 + i * 0.5 * beat + (sw * 0.5 * beat if i % 2 else 0), 1.2 * beat, "pluck", voicing[(i * 2) % 3] + 12, 0.3 + 0.1 * (i % 4 == 0), 0.4))
+        if S["drums"] and 4 <= bar < bars - 1:
             for i in range(8):
                 tt = t0 + i * 0.5 * beat + (sw * 0.5 * beat if i % 2 else 0)
-                events.append((tt, 0.1, "hat", 0, 0.35 + 0.25 * (i % 2 == 0), 0.2))
+                events.append((tt + rng.uniform(-.006, .006), 0.1, "hat", 0, 0.3 + 0.22 * (i % 2 == 0) + rng.uniform(-.05, .05), 0.2))
             events.append((t0, .3, "kick", 0, 1.0, 0))
-            events.append((t0 + 2.5 * beat, .3, "kick", 0, 0.8, 0))
+            events.append((t0 + (2.5 if bar % 2 else 2.0) * beat + sw * .5 * beat, .3, "kick", 0, 0.8, 0))
             events.append((t0 + 1 * beat, .3, "snare", 0, 0.8, 0))
-            events.append((t0 + 3 * beat, .3, "snare", 0, 0.8, 0))
+            events.append((t0 + 3 * beat, .3, "snare", 0, 0.85, 0))
     return events, S["bpm"], bars * 4 * beat
 
 
-def render(events, total, seed=1, reverb=0.28):
+def render(events, total, seed=1, reverb=0.28, lofi=False):
     n = int((total + 5) * SR)
     dry = np.zeros((n, 2))
     wet = np.zeros((n, 2))
@@ -234,7 +264,7 @@ def render(events, total, seed=1, reverb=0.28):
             s = snare(vel)
         else:
             s = hat(vel)
-        i = int(t * SR)
+        i = max(0, int(t * SR))
         L = min(len(s), n - i)
         if L <= 0:
             continue
@@ -244,9 +274,26 @@ def render(events, total, seed=1, reverb=0.28):
         send = 0.0 if inst in ("kick", "bass") else (0.55 if inst in ("pad", "strings") else 1.0)
         wet[i:i + L, 0] += s[:L] * gl * send
         wet[i:i + L, 1] += s[:L] * gr * send
+    # keep low-end mud out of the reverb: subtract a ~200 Hz moving-average low-pass
+    k = int(SR / 200)
+    for c in range(2):
+        lp = np.convolve(wet[:, c], np.ones(k) / k, "same")
+        wet[:, c] -= lp
     rv = fft_conv(wet, reverb_ir())[:n]
     mix = dry + reverb * rv * 1.6
     # gentle bus compression / saturation, fade, normalise to -1 dBFS
+    if lofi:
+        spec = np.fft.rfft(mix, axis=0)
+        fr = np.fft.rfftfreq(n, 1 / SR)
+        spec *= (1 / (1 + (fr / 5200) ** 4))[:, None]
+        mix = np.fft.irfft(spec, n, axis=0)
+        crackle = (rng.random(n) > 0.9993) * rng.standard_normal(n) * 0.05
+        mix += np.convolve(crackle, [1, -0.6], "same")[:, None] + rng.standard_normal((n, 1)) * 0.0015
+    # subtle stereo widening: delay the side signal by ~12 ms
+    d = int(0.012 * SR)
+    side = (mix[:, 0] - mix[:, 1]) * 0.5
+    mix[d:, 0] += 0.18 * side[:-d]
+    mix[d:, 1] -= 0.18 * side[:-d]
     mix = np.tanh(mix * 1.15) / np.tanh(1.15)
     mix *= np.clip((total + 3.5 - np.arange(n) / SR) / 3.0, 0, 1)[:, None]
     mix /= max(np.abs(mix).max(), 1e-9) / 0.89
@@ -255,4 +302,4 @@ def render(events, total, seed=1, reverb=0.28):
 
 def make(style="piano", key="A", bars=16, seed=1):
     ev, bpm, total = compose(style, key, bars, seed)
-    return render(ev, total, seed), bpm
+    return render(ev, total, seed, lofi=(style == "lofi")), bpm

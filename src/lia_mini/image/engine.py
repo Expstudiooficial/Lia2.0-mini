@@ -70,12 +70,14 @@ def generate(prompt, seed=None, size=(1280, 720), quality="standard", progress=N
             sx = (sv[0] / z) / (th * W / H)
             sy = (sv @ up) / z / th
             sun_xy = ((sx + 1) / 2, (1 - sy) / 2)
-        lk.extras["rays"] = 0.5 if lk.cloud_cover > 0.25 else 0.35
+        lk.extras["rays"] = 0.4 if lk.cloud_cover > 0.25 else 0.25
         lk.extras["sun_visible"] = sun_xy is not None and 0 <= sun_xy[0] <= 1 and 0 <= sun_xy[1] <= 1
         if not lk.extras["sun_visible"]:
             sun_xy = None
     else:
-        if lk.scene == "city":
+        if lk.scene == "character":
+            from .character import render_character as fn
+        elif lk.scene == "city":
             from .city import render_city as fn
         elif lk.scene == "space":
             from .space import render_space as fn
@@ -90,4 +92,4 @@ def generate(prompt, seed=None, size=(1280, 720), quality="standard", progress=N
         rgb = _fxaa(rgb)
     P.look.extras.pop("planets", None) if False else None
     return ImageResult(rgb, prompt, seed, lk, explain(P, seed), time.time() - t0,
-                       {"size": (W, H), "quality": quality, "unknown_words": sorted(set(P.unknown))})
+                       {"size": (W, H), "quality": quality, "understood": P.understood, "unknown_words": sorted(set(P.unknown))})

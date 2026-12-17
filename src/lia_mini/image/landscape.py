@@ -109,7 +109,7 @@ class LandscapeRenderer(SkyDome):
         self.rng = np.random.default_rng(seed)
         self.W, self.H = size
         self.quality = quality
-        n = {"draft": 512, "standard": 1024, "high": 1536}.get(quality, 1024)
+        n = {"draft": 512, "standard": 1280, "high": 1792}.get(quality, 1024)
         lk = look
         h = make_terrain(lk.terrain, n, seed, relief=lk.relief, cam=(0.0, -L + 10))
         # Water level from the desired fraction of the map that is underwater.
@@ -231,8 +231,14 @@ class LandscapeRenderer(SkyDome):
         nrm = _n3(nrm + bump * (0.10 * lod(0.14))[:, None] + bump2 * (0.22 * lod(0.034))[:, None])
         micro = 1 + 0.30 * perlin2(x * 26, z * 26, 21) * lod(0.04) + 0.22 * perlin2(x * 95, z * 95, 22) * lod(0.011) + 0.12 * perlin2(x * 260, z * 260, 23) * lod(0.004)
         slope = 1 - nrm[:, 1]
+        # eroded gullies: ridged noise stretched along the downhill direction
+        gul = (1 - np.abs(perlin2(x * 2.2 + z * 0.6, z * 2.2 - x * 0.4, 31))) ** 3 * lod(0.5)
+        gul2 = (1 - np.abs(perlin2(x * 8.0 - z * 1.5, z * 8.0 + x * 1.1, 32))) ** 3 * lod(0.12)
+        steep = smoothstep(0.08, 0.35, slope)
+        nrm = _n3(nrm + np.stack([perlin2(x * 2.2, z * 2.2, 33), np.zeros(n), perlin2(z * 2.2, x * 2.2, 34)], -1).astype(np.float32) * (0.5 * steep * lod(0.5))[:, None])
+        slope = 1 - nrm[:, 1]
         strata = 0.5 + 0.5 * np.sin(y * 1.3 + n1 * 5.0 + perlin2(x * .15, z * .15, 9) * 4) * 0.7 + 0.3 * n3
-        crack = 0.85 + 0.3 * n2
+        crack = (0.75 + 0.3 * n2) * (0.7 + 0.5 * gul + 0.3 * gul2)
         if lk.terrain in ("mesa",):
             rock = mix(np.array([0.46, 0.21, 0.11]), np.array([0.74, 0.43, 0.24]), strata[:, None]) * crack[:, None]
         elif lk.terrain == "volcano":
@@ -280,7 +286,7 @@ class LandscapeRenderer(SkyDome):
                 gap = np.array([0.035, 0.05, 0.03])
                 tcol = mix(gap[None, :], crown_col, (crown * lw + (1 - lw) * 0.78)[:, None])
                 w = np.clip(cover[fi] * 1.5, 0, 1)
-                alb[fi] = mix(alb[fi], tcol, w[:, None])
+                alb[fi] = mix(alb[fi], tcol * (0.7 + 0.6 * smoothstep(-0.4, 0.5, n3[fi] + 0.5 * n1[fi]))[:, None], w[:, None])
                 # tilt the shading normal with crown shape and add canopy AO
                 nrm[fi] = _n3(mix(nrm[fi], nn, (w * lw * crown * 0.85)[:, None]))
                 ao_tree[fi] = 1 - w * (0.6 * (1 - lw * crown)) * 0.6
@@ -320,15 +326,15 @@ class LandscapeRenderer(SkyDome):
 
     def water_normal(self, p, t):
         x, z = p[:, 0], p[:, 2]
-        e = 0.05
-        amp = 0.02 / (1 + 0.05 * t)
+        e = 0.2
+        amp = 0.05 / (1 + 0.04 * t)
         def hgt(xx, zz):
             return (fbm2(xx * 0.22, zz * 0.4, 4, seed=self.seed + 71) * 1.0 + fbm2(xx * 1.4 + 40, zz * 1.1, 3, seed=self.seed + 72) * 0.22)
         h0 = hgt(x, z)
         dx = (hgt(x + e, z) - h0) / e
         dz = (hgt(x, z + e) - h0) / e
         wind = 0.0
-        return _n3(np.stack([-dx * amp * 6, np.ones_like(x), -dz * amp * 6], -1).astype(np.float32))
+        return _n3(np.stack([-dx * amp * 3, np.ones_like(x), -dz * amp * 3], -1).astype(np.float32))
 
     def trace(self, ro, rd, depth=0, steps=220, shadow_steps=36):
         """Radiance along rays."""
@@ -401,7 +407,7 @@ class LandscapeRenderer(SkyDome):
         body = body + bedcol * (1 - k)[:, None] * 0.7
         col = body * (1 - fres[:, None]) + rcol * fres[:, None]
         # sun glitter
-        for ld, lc, ex in ((self.light_dir, self.light_col, 700), (self.moon_dir if self.moon_on else None, self.moon_col * 6, 500)):
+        for ld, lc, ex in ((self.light_dir, self.light_col, 700), (self.moon_dir if self.moon_on else None, self.moon_col * 1.2, 900)):
             if ld is None or np.max(lc) <= 0:
                 continue
             hv = _n3(ld[None, :].astype(np.float32) - rd)

@@ -31,17 +31,18 @@ def make_terrain(kind, n, seed, water_level=None, cam=(0.0, -30.0), relief=1.0):
     cx, cz = cam
     r = np.hypot(X - cx, Z - cz)
     ahead = np.clip((Z - cz) / 70.0, 0, 1)
-    wx, wz = warp2(X * 0.02, Z * 0.02, 0.45, 1.0, seed, 3)
+    wx, wz = warp2(X * 0.02, Z * 0.02, 0.22, 1.0, seed, 3)
     if kind == "alpine":
-        base = ridged2(wx * 1.6, wz * 1.6, 8, seed=seed, sharp=1.1)
+        base = ridged2(wx * 1.9, wz * 1.9, 10, gain=0.56, seed=seed, sharp=1.5)
+        base = base + 0.35 * ridged2(wx * 5.5, wz * 5.5, 5, gain=0.6, seed=seed + 4, sharp=1.2) * smoothstep(0.35, 0.8, base)
         mask = smoothstep(16, 78, r) ** 1.1 * (0.75 + 0.5 * ahead)
         h = (base * 30.0 * mask + fbm2(X * .02, Z * .02, 5, seed=seed + 3) * 2.2 * (0.3 + mask)) * relief
         h += smoothstep(0, 0.25, 1 - np.minimum(r / 60, 1)) * 0.0
-        h = thermal_erosion(h.astype(np.float32), 14) if n <= 1280 else h
+        h = thermal_erosion(h.astype(np.float32), 6) if n <= 1536 else h
         h -= 0.0
     elif kind == "hills":
-        h = fbm2(wx * 1.1, wz * 1.1, 6, seed=seed) * 6.5 + fbm2(X * .06, Z * .06, 4, seed=seed + 3) * 0.8
-        h = (h + 3.5) * (0.35 + 0.65 * smoothstep(0, 40, r)) * relief
+        h = fbm2(wx * 1.1, wz * 1.1, 6, seed=seed) * 11 + ridged2(wx * 1.4, wz * 1.4, 6, seed=seed + 8) * 7 * smoothstep(20, 70, r)
+        h = (h + 6) * (0.3 + 0.7 * smoothstep(0, 38, r)) * relief
     elif kind == "dunes":
         ang = 0.5
         u = (X * np.cos(ang) + Z * np.sin(ang)) * 0.085

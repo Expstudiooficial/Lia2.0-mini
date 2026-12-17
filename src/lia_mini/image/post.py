@@ -17,7 +17,7 @@ def bloom(img, amount, radius_frac=0.012):
     if amount <= 0:
         return img
     H, W, _ = img.shape
-    bright = np.maximum(img - 1.0, 0)
+    bright = np.maximum(img - 2.5, 0)
     out = img.copy()
     # three scales approximate a lens glow
     small = bright[::2, ::2]
@@ -45,17 +45,38 @@ def god_rays(img, sun_xy, amount, samples=24):
         acc += bright[py, px] * (1 - i / samples)
     acc /= samples
     up = np.repeat(np.repeat(acc, 2, 0), 2, 1)[:H, :W]
-    return img + up * amount * 2.0
+    return img + up * amount * 0.7
+
+
+def auto_exposure(img, look):
+    """Scene-aware exposure: map the log-average luminance (ignoring the sun disc and
+    deep black) to a target that depends on time of day, then protect highlights."""
+    lum = np.minimum(_luma(img), 3.0)
+    lum = lum[lum > 1e-4]
+    if lum.size == 0:
+        return 1.0
+    ga = float(np.exp(np.mean(np.log(lum[:: max(1, lum.size // 200000)] + 1e-4))))
+    e = look.sun_elev
+    target = 0.22 if e > 10 else 0.19 if e > 0 else 0.14 if e > -8 else 0.115
+    if look.scene in ("space", "abstract"):
+        target = 0.17
+    gain = np.clip(target / max(ga, 1e-4), 0.4, 5.0)
+    # never let more than ~2% of pixels clip hard
+    hi = float(np.percentile(_luma(img), 99.0)) * gain
+    if hi > 3.2:
+        gain *= 3.2 / hi
+    return float(gain)
 
 
 def grade(img, look):
     """Exposure, tint, saturation, contrast in linear light then ACES -> sRGB."""
-    x = img * look.exposure
+    x = img * auto_exposure(img, look) * look.exposure
     x = x * np.array(look.tint, dtype=np.float32)
     lum = _luma(x)[..., None]
     x = lum + (x - lum) * look.saturation
     x = np.maximum(x, 0)
     x = aces(x * 0.95)
+    x = x + 0.035 * (1 - x) ** 4  # lift crushed shadows slightly
     # shadow tint in display space
     if any(look.shadow_tint):
         sh = np.array(look.shadow_tint, dtype=np.float32)

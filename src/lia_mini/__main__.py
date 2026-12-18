@@ -24,8 +24,8 @@ def main():
     v.add_argument("--rate", type=float)
     v.add_argument("--seed", type=int, default=0)
     v.add_argument("--engine", choices=["auto", "code", "neural"], default=None,
-                   help="code = physical voice (no AI); neural = optional Kokoro voice, much more realistic")
-    sub.add_parser("voice-setup", help="download the optional neural voice model (Kokoro, ~340 MB)")
+                   help="auto (default) = neural Kokoro voice when installed; code = physical voice")
+    sub.add_parser("voice-setup", help="check the neural voice model (bundled; downloads only if missing)")
     s = sub.add_parser("song", help="lyrics -> full song with sung vocal (M-1 + V-1)")
     s.add_argument("lyrics", help="lines separated by '/' or newlines")
     s.add_argument("-o", "--out", default="song.wav")
@@ -33,19 +33,23 @@ def main():
     s.add_argument("--style", default="piano")
     s.add_argument("--key", default="C")
     s.add_argument("--seed", type=int, default=1)
+    sub.add_parser("chat", help="interactive chat: /image /music /voice /song /video")
     c = sub.add_parser("create", help="ONE model: any mix of image, music, speech, sung song and MP4 video from a prompt")
     c.add_argument("prompt")
     c.add_argument("-o", "--out-dir", default="lia_out")
     c.add_argument("--seed", type=int)
     c.add_argument("--quality", choices=["draft", "standard", "high"], default="standard")
     a = ap.parse_args()
-    if a.cmd == "image":
+    if a.cmd == "chat":
+        from .chat import main as chat_main
+        chat_main()
+    elif a.cmd == "image":
         from .image import generate
         w, h = (int(x) for x in a.size.lower().split("x"))
         if a.template is not None:
             from .image.catalog import templates
             T = templates()
-            _, a.prompt, s0 = T[a.template % len(T)]
+            _, _, a.prompt, s0 = T[a.template % len(T)]
             a.seed = s0 if a.seed is None else a.seed
             print(f"template {a.template % len(T)} of {len(T)}: {a.prompt}")
         r = generate(a.prompt, a.seed, (w, h), a.quality)

@@ -5,13 +5,16 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "lia-mini"
 version = "0.1.0"
-description = "Lia 2.0 mini: code-only (NTOC) image, music and voice models"
+description = "Lia 2.0 mini: images, music, voice, songs and music videos in one model"
 requires-python = ">=3.10"
 license = "MIT"
-dependencies = ["numpy>=1.24"]
+dependencies = ["numpy>=1.24", "kokoro-onnx>=0.4"]
+
+[project.scripts]
+lia = "lia_mini.chat:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-"lia_mini.voice" = ["data/*"]
+"lia_mini.voice" = ["data/*", "data/kokoro/*"]

@@ -91,5 +91,30 @@ class Smoke(unittest.TestCase):
         self.assertTrue(np.isfinite(x).all())
 
 
+
+    def test_chat_commands(self):
+        import io
+        from contextlib import redirect_stdout
+        from lia_mini.chat import Chat
+        c = Chat()
+        c.autoplay = False
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.assertTrue(c.handle("/as nova"))
+            self.assertTrue(c.handle("/nonsense"))
+            self.assertTrue(c.handle("/help"))
+            self.assertFalse(c.handle("/quit"))
+        self.assertEqual(c.voice, "nova")
+        self.assertIn("/music", buf.getvalue())
+
+    def test_neural_singing(self):
+        from lia_mini.voice import neural
+        if not neural.available():
+            self.skipTest("kokoro-onnx not installed")
+        from lia_mini.voice.sing import sing
+        y = sing("hello world", [(64, 1), (67, 2)], "luna", bpm=100, t_start=0.2)
+        self.assertTrue(np.isfinite(y).all())
+        self.assertGreater(np.abs(y).max(), 0.1)
+
 if __name__ == "__main__":
     unittest.main()

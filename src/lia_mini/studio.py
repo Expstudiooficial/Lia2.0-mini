@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import re
+import zlib
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -92,15 +93,20 @@ def understand(prompt: str) -> Request:
     if max(score.values()) > 0:
         r.mood = max(score, key=score.get)
     from .music.arranger import ALIASES, STYLES
-    for st in list(STYLES) + list(ALIASES):
-        if st in ws:
-            r.style = ALIASES.get(st, st)
+    # a genre word ("lofi", "rock", "guitar") beats a mood word ("happy", "sad")
+    moodish = {"happy", "sad", "calm", "chill", "epic", "romantic", "ballad", "pop"}
+    found = [w for w in words if w in STYLES or w in ALIASES]
+    if found:
+        found.sort(key=lambda w: (w in moodish, w in ALIASES))
+        r.style = ALIASES.get(found[0], found[0])
     for v in VOICE_NAMES:
         if v in ws:
             r.voice = v
     if {"male", "man", "deep"} & ws and r.voice == "luna":
         r.voice = "nova"
-    r.theme = [w for w in words if w not in STOP and len(w) > 2 and not any(w in v.split() for v in WANT_WORDS.values())]
+    r.theme = [w for w in words if w not in STOP and len(w) > 2 and not any(w in v.split() for v in WANT_WORDS.values())
+               and w not in MOODS and w not in STYLES and w not in ALIASES
+               and w not in {"sad", "happy", "chill", "calm", "dreamy", "romantic", "cheerful", "melancholy"}]
     # a picture described in the prompt ("picture of a neon city") wins over the mood scene
     pm = re.search(r"(?:picture|image|video|background|scene|photo|wallpaper|art)\s+(?:of|with|showing)\s+(.+)", low)
     r.scene = pm.group(1).strip(" .") if pm else None
@@ -108,13 +114,21 @@ def understand(prompt: str) -> Request:
 
 
 def create(prompt: str, out_dir: str = "lia_out", seed: int | None = None,
-           size=(1280, 720), quality: str = "standard", name: str | None = None):
+           size=(1280, 720), quality: str = "standard", name: str | None = None,
+           wants: set | None = None, voice: str | None = None):
     """Make whatever the prompt asks for.  Returns dict(kind -> file path)
-    plus 'explanation'."""
+    plus 'explanation'.  `wants` forces the outputs (e.g. {"music"});
+    `voice` forces the singer/speaker."""
     from .common.wavio import write_wav
     os.makedirs(out_dir, exist_ok=True)
     r = understand(prompt)
-    seed = seed if seed is not None else (abs(hash(prompt)) % 100000)
+    if wants:
+        r.wants = set(wants)
+        if "video" in r.wants and not (r.wants & {"song", "music", "speech"}):
+            r.wants.add("music")
+    if voice:
+        r.voice = voice
+    seed = seed if seed is not None else (zlib.crc32(prompt.encode()) % 100000)
     base = name or re.sub(r"[^a-z0-9]+", "_", prompt.lower()).strip("_")[:40] or "lia"
     out, notes = {}, []
     audio = None

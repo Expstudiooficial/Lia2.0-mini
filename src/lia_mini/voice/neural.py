@@ -6,14 +6,14 @@ recorded speech, and the realism comes from that training.  For people who
 want that level of realism, Lia can use **Kokoro-82M**, a small open-source
 neural text-to-speech model (Apache-2.0), through the `kokoro-onnx` package.
 
-This backend is optional and clearly separate:
-  * nothing here is used unless `kokoro-onnx` is installed and the model
-    files are present (see `setup()`), or engine="neural" is asked for;
-  * the default code-only engine stays untouched.
-
-Set-up (about 340 MB of model files):
+The model comes bundled with Lia mini (voice/data/kokoro: the 8-bit
+quantised Kokoro v1.0, 92 MB, plus the 28 MB voice pack), so nothing has to
+be downloaded.  Only the runtime is needed:
     pip install kokoro-onnx
-    python -m lia_mini voice-setup
+If the bundled files are missing (for example a partial clone), `setup()` /
+`python -m lia_mini voice-setup` downloads them.
+
+The code-only V-1 voice is still there: engine="code" or LIA_VOICE_ENGINE=code.
 """
 from __future__ import annotations
 
@@ -22,7 +22,8 @@ import urllib.request
 
 import numpy as np
 
-MODEL_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx"
+MODEL_FILE = "kokoro-v1.0.int8.onnx"
+MODEL_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/" + MODEL_FILE
 VOICES_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin"
 
 # Lia's voice names -> Kokoro speakers
@@ -31,13 +32,27 @@ SPEAKER = {"luna": "af_heart", "aria": "af_bella", "nova": "am_michael", "orion"
 _MODEL = None
 
 
+BUNDLED = os.path.join(os.path.dirname(__file__), "data", "kokoro")
+CACHE = os.path.join(os.path.expanduser("~"), ".cache", "lia_mini", "kokoro")
+
+
+def _complete(d):
+    return all(os.path.exists(os.path.join(d, f)) and os.path.getsize(os.path.join(d, f)) > 1_000_000
+               for f in (MODEL_FILE, "voices-v1.0.bin"))
+
+
 def model_dir() -> str:
-    return os.environ.get("LIA_KOKORO_DIR", os.path.join(os.path.expanduser("~"), ".cache", "lia_mini", "kokoro"))
+    """LIA_KOKORO_DIR, else the bundled copy, else the user cache."""
+    if os.environ.get("LIA_KOKORO_DIR"):
+        return os.environ["LIA_KOKORO_DIR"]
+    if _complete(BUNDLED):
+        return BUNDLED
+    return CACHE
 
 
 def _paths():
     d = model_dir()
-    return os.path.join(d, "kokoro-v1.0.onnx"), os.path.join(d, "voices-v1.0.bin")
+    return os.path.join(d, MODEL_FILE), os.path.join(d, "voices-v1.0.bin")
 
 
 def available() -> bool:
@@ -45,11 +60,13 @@ def available() -> bool:
         import kokoro_onnx  # noqa: F401
     except Exception:
         return False
-    return all(os.path.exists(p) for p in _paths())
+    return _complete(model_dir())
 
 
 def setup(verbose=True):
-    """Download the Kokoro model files into model_dir()."""
+    """Make sure the Kokoro model files exist (downloads only if missing)."""
+    if _complete(model_dir()):
+        return model_dir()
     os.makedirs(model_dir(), exist_ok=True)
     for url, path in zip((MODEL_URL, VOICES_URL), _paths()):
         if not os.path.exists(path):

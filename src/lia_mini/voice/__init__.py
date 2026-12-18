@@ -66,9 +66,9 @@ def speak(text: str, voice: str | Voice = "luna", seed: int = 0, rate: float | N
 
     engine: "code" = the physical V-1 voice (no neural network);
             "neural" = optional Kokoro neural voice (see voice/neural.py);
-            "auto" = neural when installed, else code.  Default: "code".
+            "auto" (default) = neural when kokoro-onnx is installed, else code.
             The environment variable LIA_VOICE_ENGINE sets the default."""
-    engine = (engine or os.environ.get("LIA_VOICE_ENGINE", "code")).lower()
+    engine = (engine or os.environ.get("LIA_VOICE_ENGINE", "auto")).lower()
     if engine in ("neural", "auto"):
         from . import neural
         if neural.available():

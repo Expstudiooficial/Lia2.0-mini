@@ -54,3 +54,4 @@ A recipe is a prompt plus a seed; the renderer still computes every pixel. No im
 
 ## Honest limits
 Code-only synthesis does not reach diffusion-model realism for images, and it will not sound like a studio recording.
+ad its a small model so thats why too ok no this is just why 💀🤯

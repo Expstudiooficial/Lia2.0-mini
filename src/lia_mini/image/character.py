@@ -115,8 +115,8 @@ class Figure:
         ux = p[:, 0] / 0.021
         bow = 0.0011 * np.exp(-(ux * 4) ** 2)                 # cupid's-bow dip
         K = self.k
-        upper = _ell(p, V(0, hy - 0.0553, 0.0795), V((0.02 if f else 0.021) * K["lip_w"], (0.0045 if f else 0.0036) * K["lip_f"], 0.0075)) + bow
-        lower = _ell(p, V(0, hy - 0.0628, 0.0775), V((0.017 if f else 0.018) * K["lip_w"], (0.0058 if f else 0.0048) * K["lip_f"], 0.0082))
+        upper = _ell(p, V(0, hy - 0.0553, 0.0778), V((0.02 if f else 0.021) * K["lip_w"], (0.0045 if f else 0.0036) * K["lip_f"], 0.0075)) + bow
+        lower = _ell(p, V(0, hy - 0.0628, 0.0758), V((0.017 if f else 0.018) * K["lip_w"], (0.0058 if f else 0.0048) * K["lip_f"], 0.0082))
         if parts:
             return upper, lower
         return _smin(upper, lower, 0.002)
@@ -305,8 +305,9 @@ class Figure:
                 skin |= m
             elif k == "hair":
                 q_ = p - V(0, self.hy + 0.02, -0.014)
-                near_scalp = _ell(p, V(0, self.hy + 0.02, -0.014), V(0.079, 0.106, 0.095)) < 0.02
-                edge = np.where(near_scalp & (q_[:, 1] > -0.03), smoothstep(0.0, 0.07, self.hairline(p)), 1.0)
+                near = smoothstep(0.03, 0.012, _ell(p, V(0, self.hy + 0.02, -0.014), V(0.079, 0.106, 0.095)))
+                near = near * smoothstep(-0.06, -0.01, q_[:, 1])
+                edge = 1.0 - near * (1.0 - smoothstep(0.0, 0.07, self.hairline(p)))
                 hl = np.where(self.style != "bald", edge, 1.0)[:, None]
                 alb[m] = (self.skin * 0.85 * (1 - hl) + self.hair * hl)[m]
                 hair[m] = True
@@ -318,7 +319,7 @@ class Figure:
                 cloth |= m
                 # exposed neckline / chest skin
                 # rounded scoop neckline
-                scoop = ((p[:, 0] / 0.08) ** 2 + ((p[:, 1] - (sy + 0.04)) / 0.095) ** 2) < 1.0
+                scoop = ((p[:, 0] / 0.075) ** 2 + ((p[:, 1] - (sy + 0.05)) / 0.085) ** 2) < 1.0
                 nk = m & scoop & (p[:, 2] > 0.0) & (not self.armor)
                 if self.f:
                     alb[nk], cloth[nk], skin[nk] = self.skin, False, True

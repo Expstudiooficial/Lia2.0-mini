@@ -1,0 +1,9 @@
+Kokoro-82M (https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad
+Licensed under the Apache License, Version 2.0.
+
+Files here (from the kokoro-onnx model-files-v1.0 release,
+https://github.com/thewh1teagle/kokoro-onnx, MIT licence):
+  kokoro-v1.0.int8.onnx   8-bit quantised ONNX export of Kokoro v1.0
+  voices-v1.0.bin         Kokoro v1.0 voice pack
+
+Bundled unmodified so Lia 2.0 mini works offline.

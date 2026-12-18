@@ -157,10 +157,20 @@ def sung_f0(pitch_pts, segs, total, voice: Voice, seed=0):
 
 
 def sing(lyrics: str, notes, voice: str | Voice = "luna", bpm=90.0, seed=0,
-         t_start=0.4):
-    """Sing `lyrics` on `notes` [(midi|None, beats), ...].  Returns mono audio."""
+         t_start=0.4, engine: str | None = None):
+    """Sing `lyrics` on `notes` [(midi|None, beats), ...].  Returns mono audio.
+    engine: "auto" (default: neural voice when available), "neural", "code"."""
+    import os
     from . import render_voice
     v = get_voice(voice) if isinstance(voice, str) else voice
+    engine = (engine or os.environ.get("LIA_VOICE_ENGINE", "auto")).lower()
+    if engine in ("auto", "neural"):
+        from . import neural
+        if neural.available():
+            from .neural_sing import sing_neural
+            return sing_neural(lyrics, notes, v, bpm, seed, t_start)
+        if engine == "neural":
+            raise RuntimeError("neural voice not installed: pip install kokoro-onnx")
     segs, total, pp = plan_song(lyrics, notes, bpm, t_start)
     f0, loud = sung_f0(pp, segs, total, v, seed)
     n = len(f0)

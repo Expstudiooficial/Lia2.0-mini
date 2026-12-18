@@ -168,6 +168,13 @@ def _voice_lead(prev, notes):
 
 
 def compose(style="piano", key="A", bars=16, seed=1, melody=True):
+    """Compose with the arranger (style choices differ per seed)."""
+    from .arranger import compose as _c
+    ev, bpm, total, _ = _c(style, key, bars, seed, melody)
+    return ev, bpm, total
+
+
+def compose_classic(style="piano", key="A", bars=16, seed=1, melody=True):
     S = STYLES[style]
     rng = np.random.default_rng(seed)
     scale = MINOR if S["minor"] else MAJOR
@@ -247,23 +254,26 @@ def render(events, total, seed=1, reverb=0.28, lofi=False):
     dry = np.zeros((n, 2))
     wet = np.zeros((n, 2))
     rng = np.random.default_rng(seed)
+    from . import instruments as I
+    melodic = {"piano": lambda m, d, v: piano(m, d, v, rng), "pad": pad, "strings": strings, "bass": bass,
+               "pluck": pluck}
+    for nm in ("guitar", "nylon", "harp", "eguitar", "flute", "violin", "cello", "epiano", "organ",
+               "marimba", "vibes", "bells", "brass", "lead", "choir"):
+        melodic[nm] = getattr(I, nm)
+    drums = {"kick": kick, "snare": snare, "hat": hat, "kick808": I.kick808, "clap": I.clap,
+             "tom": I.tom, "shaker": I.shaker, "ride": I.ride}
+    cache = {}
     for t, dur, inst, m, vel, pan in events:
-        if inst == "piano":
-            s = piano(m, dur, vel, rng)
-        elif inst == "pad":
-            s = pad(m, dur, vel)
-        elif inst == "strings":
-            s = strings(m, dur, vel)
-        elif inst == "bass":
-            s = bass(m, dur, vel)
-        elif inst == "pluck":
-            s = pluck(m, dur, vel)
-        elif inst == "kick":
-            s = kick(vel)
-        elif inst == "snare":
-            s = snare(vel)
+        if inst in drums:
+            k = (inst, round(vel, 2))
+            if k not in cache:
+                cache[k] = drums[inst](vel)
+            s = cache[k]
         else:
-            s = hat(vel)
+            k = (inst, m, round(dur, 2), round(vel, 2))
+            if k not in cache:
+                cache[k] = melodic.get(inst, melodic["piano"])(m, dur, vel)
+            s = cache[k]
         i = max(0, int(t * SR))
         L = min(len(s), n - i)
         if L <= 0:
@@ -271,7 +281,7 @@ def render(events, total, seed=1, reverb=0.28, lofi=False):
         gl, gr = np.sqrt((1 - pan) / 2), np.sqrt((1 + pan) / 2)
         dry[i:i + L, 0] += s[:L] * gl
         dry[i:i + L, 1] += s[:L] * gr
-        send = 0.0 if inst in ("kick", "bass") else (0.55 if inst in ("pad", "strings") else 1.0)
+        send = 0.0 if inst in ("kick", "kick808", "bass") else (0.55 if inst in ("pad", "strings", "choir") else 1.0)
         wet[i:i + L, 0] += s[:L] * gl * send
         wet[i:i + L, 1] += s[:L] * gr * send
     # keep low-end mud out of the reverb: subtract a ~200 Hz moving-average low-pass
@@ -301,5 +311,8 @@ def render(events, total, seed=1, reverb=0.28, lofi=False):
 
 
 def make(style="piano", key="A", bars=16, seed=1):
-    ev, bpm, total = compose(style, key, bars, seed)
-    return render(ev, total, seed, lofi=(style == "lofi")), bpm
+    from .arranger import compose as _c, resolve
+    ev, bpm, total, A = _c(style, key, bars, seed)
+    rv = {"ambient": 0.45, "cinematic": 0.38, "orchestral": 0.38, "classical": 0.32, "ballad": 0.32,
+          "edm": 0.2, "rock": 0.18, "hiphop": 0.15}.get(A.style, 0.26)
+    return render(ev, total, seed, reverb=rv, lofi=A.lofi), bpm

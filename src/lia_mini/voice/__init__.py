@@ -3,6 +3,8 @@ computed sample by sample from a physical model of the voice (no trained
 weights, no recorded samples)."""
 from __future__ import annotations
 
+import os
+
 import numpy as np
 
 from .g2p import to_phrases
@@ -58,8 +60,22 @@ def render_voice(segs, total, voice: Voice, f0_frames, seed=0, sing=False,
     return x
 
 
-def speak(text: str, voice: str | Voice = "luna", seed: int = 0, rate: float | None = None):
-    """Speak English text.  Returns float mono audio at 44.1 kHz."""
+def speak(text: str, voice: str | Voice = "luna", seed: int = 0, rate: float | None = None,
+          engine: str | None = None):
+    """Speak English text.  Returns float mono audio at 44.1 kHz.
+
+    engine: "code" = the physical V-1 voice (no neural network);
+            "neural" = optional Kokoro neural voice (see voice/neural.py);
+            "auto" (default) = neural when kokoro-onnx is installed, else code.
+            The environment variable LIA_VOICE_ENGINE sets the default."""
+    engine = (engine or os.environ.get("LIA_VOICE_ENGINE", "auto")).lower()
+    if engine in ("neural", "auto"):
+        from . import neural
+        if neural.available():
+            name = voice if isinstance(voice, str) else voice.name
+            return neural.speak_neural(text, name, rate or 1.0)
+        if engine == "neural":
+            raise RuntimeError("neural voice not installed: pip install kokoro-onnx && python -m lia_mini voice-setup")
     v = get_voice(voice) if isinstance(voice, str) else voice
     if rate is not None:
         from dataclasses import replace

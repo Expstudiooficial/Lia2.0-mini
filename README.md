@@ -33,7 +33,24 @@ Honest note: this is the best code-only design I know: a formant/source-filter m
 ## Humans
 `python -m lia_mini image "portrait of a woman with long brown hair, green eyes, red top"` renders a **3D** figure (signed-distance anatomy: jaw, nose, lips, brow, ears, eyes with iris and glint, strand-lit hair, subsurface skin, clothes). Add `painted`, `anime`, `comic` or `illustration` for a **2D** painted or cel/ink version computed from the same per-pixel buffers. Words like `full body`, `bust`, `portrait`, `ponytail`, `bun`, `long/short hair`, colour words next to `hair`/`eyes`, and clothing colours steer it.
 
+Faces follow the classical proportions: eyes at half the head height, one eye-width apart, the nose base halfway between brows and chin. They have real eyelids with a lash line, a cupid's-bow mouth, nostrils and a philtrum, a natural hairline with a part and strand clumps, and arched, tapered brows. Every seed gets its own face shape (jaw, nose, lips, eye spacing, chin). Prompt words change the face too:
+- `old`/`elderly` adds forehead lines, crow's feet, smile lines and under-eye bags;
+- `beard` adds a beard and moustache;
+- `anime` uses anime proportions: bigger eyes, a small nose and mouth.
+
+Examples: `example_portrait_3d.png` and `example_portrait_anime.png`.
+
 These are stylised, game/illustration-grade people, **not photorealistic**. Photoreal faces need a trained model.
+
+## Template catalog (2,430 scene recipes)
+`src/lia_mini/image/catalog.py` holds 2,430 scene recipes:
+- 1,578 landscapes;
+- 432 people;
+- 224 abstract;
+- 112 space;
+- 84 city.
+
+A recipe is a prompt plus a seed; the renderer still computes every pixel. No image file, photo or AI-made picture is stored or used. A test plans all of them and checks that no two give the same scene. Render one with `python -m lia_mini image --template 1234`. `docs/catalog_sample.png` shows 30 random ones.
 
 ## Honest limits
 Code-only synthesis does not reach diffusion-model realism for images, and it will not sound like a studio recording.

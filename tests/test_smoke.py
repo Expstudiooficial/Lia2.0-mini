@@ -38,6 +38,13 @@ class Smoke(unittest.TestCase):
         self.assertLessEqual(np.abs(a).max(), 0.9)
 
 
+    def test_template_catalog_is_large_and_unique(self):
+        from lia_mini.image.catalog import templates, unique_check
+        n, dup = unique_check()
+        self.assertGreaterEqual(n, 1000)
+        self.assertEqual(dup, [])
+        self.assertEqual(len({p for _, p, _ in templates()}), n)
+
     def test_voice_speak_and_g2p(self):
         from lia_mini.voice import speak
         from lia_mini.voice.g2p import word_phones

@@ -93,12 +93,18 @@ def cel(B, seed):
     nrm = B["normal"]
     L = B["light"]
     bg = B["bg"]
-    ndl = np.clip(nrm @ L, 0, 1)
+    # shade from a smoothed normal so pores/fabric bumps do not break the bands
+    sn = np.stack([blur(nrm[..., k] * mask, 2.2 * sc) for k in range(3)], -1)
+    sn = sn / (np.linalg.norm(sn, axis=-1, keepdims=True) + 1e-6)
+    ndl = np.clip(sn @ L + 0.12 * B["skin"], 0, 1)
     band = np.where(ndl > 0.62, 1.08, np.where(ndl > 0.3, 0.84, 0.58)).astype(np.float32)
     shadow_tint = np.array([0.72, 0.66, 1.0], dtype=np.float32)
     shade = np.where((ndl <= 0.3)[..., None], alb * shadow_tint * 0.95, np.where((ndl <= 0.62)[..., None], alb * 0.9, alb * 1.07))
     skin = B["skin"][..., None]
-    shade = np.where(skin & (ndl <= 0.3)[..., None], alb * np.array([0.88, 0.62, 0.66]), shade)
+    # skin: two clean tones only (anime style)
+    skin_lit = blur((ndl > 0.24).astype(np.float32), 0.6 * sc)[..., None]
+    skin_c = alb * 1.04 * skin_lit + alb * np.array([0.86, 0.64, 0.7]) * (1 - skin_lit)
+    shade = np.where(skin, skin_c, shade)
     shade = _display(shade * 1.4)
     # hair gets a stepped highlight band
     hair = B["hair"]
@@ -120,7 +126,8 @@ def cel(B, seed):
     # ink lines: depth + normal discontinuities
     d = np.where(mask, B["depth"], B["depth"][mask].max() * 1.5 if mask.any() else 1.0)
     gd = np.hypot(*np.gradient(d))
-    gn = np.hypot(*np.gradient(nrm[..., 0])) + np.hypot(*np.gradient(nrm[..., 1])) + np.hypot(*np.gradient(nrm[..., 2]))
+    gn = np.hypot(*np.gradient(sn[..., 0])) + np.hypot(*np.gradient(sn[..., 1])) + np.hypot(*np.gradient(sn[..., 2]))
+    gn = gn * (1 - 0.6 * B["skin"])                  # fewer lines inside the face
     thr = 0.012
     ink = np.clip((gd / (d + 1e-3)) * 60 - 0.35, 0, 1) + np.clip(gn * 3.0 - 1.7, 0, 1) * mask
     ink = np.clip(ink, 0, 1)

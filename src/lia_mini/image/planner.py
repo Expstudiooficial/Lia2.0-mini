@@ -81,7 +81,7 @@ for _c, _ws in LEX.items():
     for _w in _ws.split():
         _WORD2CONCEPT.setdefault(_w, []).append(_c)
 _ALL = sorted(set(_WORD2CONCEPT) | set(COLORS) | {"cloud", "clouds", "tree", "trees", "water", "seed"})
-STOP = set("shirt pants jeans dress skirt jacket coat hat suit sweater hoodie shoes boots top blouse tshirt gown cape robe armor armour scarf glasses beard old young elderly smiling happy sad angry standing sitting walking a an the of in on at with and or to for from by is are be it its this that some very over under into near above below scene image picture photo render painting art illustration view beautiful amazing stunning hyperrealistic realistic detailed ultra hd 4k 8k masterpiece high quality make generate create draw show me please about like style".split())
+STOP = set("shirt pants jeans dress skirt jacket coat hat suit sweater hoodie shoes boots top blouse tshirt gown cape robe armor armour scarf glasses beard old young elderly smiling happy sad angry standing sitting walking a an the of in on at with and or to for from by is are be it its this that some very over under into near above below scene image picture photo render painting art illustration view beautiful amazing stunning hyperrealistic realistic detailed ultra hd 4k 8k masterpiece high quality make generate create draw show me please about like style hair long short curly wavy straight blonde brunette brown ponytail bun bald anime manga cartoon chibi comic painted drawing sketch close closeup up bust full body headshot eyes eye beard bearded freckles deep gas giant hour middle aged mature senior grandma grandpa".split())
 
 
 def _repair(word):

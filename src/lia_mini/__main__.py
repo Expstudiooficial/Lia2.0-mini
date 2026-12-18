@@ -5,7 +5,8 @@ def main():
     ap = argparse.ArgumentParser(prog="lia_mini")
     sub = ap.add_subparsers(dest="cmd", required=True)
     i = sub.add_parser("image", help="text -> PNG (PX-1)")
-    i.add_argument("prompt")
+    i.add_argument("prompt", nargs="?", default="")
+    i.add_argument("--template", type=int, help="render recipe N from the 1000+ template catalog")
     i.add_argument("-o", "--out", default="out.png")
     i.add_argument("--seed", type=int)
     i.add_argument("--size", default="1280x720")
@@ -33,6 +34,12 @@ def main():
     if a.cmd == "image":
         from .image import generate
         w, h = (int(x) for x in a.size.lower().split("x"))
+        if a.template is not None:
+            from .image.catalog import templates
+            T = templates()
+            _, a.prompt, s0 = T[a.template % len(T)]
+            a.seed = s0 if a.seed is None else a.seed
+            print(f"template {a.template % len(T)} of {len(T)}: {a.prompt}")
         r = generate(a.prompt, a.seed, (w, h), a.quality)
         r.save(a.out)
         print(r.explanation, f"\nsaved {a.out} in {r.seconds:.1f}s")

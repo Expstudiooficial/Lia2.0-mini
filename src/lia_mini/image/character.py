@@ -13,7 +13,7 @@ from .look import Look
 from .noise import fbm2, mix, perlin2, smoothstep
 
 SKIN = [(0.94, 0.77, 0.66), (0.87, 0.65, 0.5), (0.72, 0.5, 0.36), (0.52, 0.34, 0.24), (0.36, 0.23, 0.16), (0.97, 0.83, 0.74)]
-HAIR = {"blonde": (0.80, 0.62, 0.32), "brown": (0.22, 0.12, 0.07), "black": (0.03, 0.028, 0.032), "red": (0.50, 0.14, 0.05),
+HAIR = {"blonde": (0.80, 0.62, 0.32), "brown": (0.15, 0.08, 0.045), "black": (0.03, 0.028, 0.032), "red": (0.50, 0.14, 0.05),
         "ginger": (0.55, 0.2, 0.07), "white": (0.85, 0.85, 0.88), "gray": (0.5, 0.5, 0.52), "grey": (0.5, 0.5, 0.52),
         "pink": (0.85, 0.35, 0.55), "blue": (0.12, 0.25, 0.75), "silver": (0.7, 0.72, 0.76)}
 CLOTH = {"red": (0.55, 0.05, 0.06), "blue": (0.08, 0.16, 0.5), "green": (0.08, 0.35, 0.15), "black": (0.03, 0.03, 0.035),
@@ -78,51 +78,163 @@ class Figure:
         self.dress = female and not ({"pants", "jeans", "suit"} & s)
         self.armor = bool({"warrior", "knight", "armor", "armour"} & s)
         self.hy = self.H * 0.935          # head centre height
+        self.part = rng.choice([-1, 1])
+        self.anime = bool({"anime", "manga", "cartoon", "chibi"} & s)
+        self.beard = (not female) and bool({"beard", "bearded"} & s)
+        self.es = 1.38 if self.anime else 1.0                 # eye scale
+        self.age = 1.0 if ({"old", "elderly", "grandma", "grandpa", "grandmother", "grandfather", "aged", "senior"} & s) else \
+            (0.35 if ({"middle-aged", "mature"} & s) else 0.0)
         self.curl = 0.02 if ({"curly", "afro"} & s) else 0.0
+        g = 0.94 if female else 1.0
+        # individual identity: every seed gets its own face proportions
+        u = lambda a=0.08: float(1 + rng.uniform(-a, a))
+        self.k = dict(face=u(0.04), jaw=u(0.08), nose_w=u(0.14), nose_l=u(0.1), nose_p=u(0.12),
+                      lip_w=u(0.1), lip_f=u(0.18), eye_sp=u(0.04), chin=u(0.15), cheek=u(0.25),
+                      brow=u(0.15), lid=u(0.25))
+        if {"anime", "manga", "cartoon", "chibi"} & set(seq):
+            self.k.update(nose_w=0.72, nose_p=0.45, nose_l=0.85, lip_w=0.78, lip_f=0.55, jaw=0.9 * self.k["jaw"], chin=0.8)
+        es = 1.38 if {"anime", "manga", "cartoon", "chibi"} & set(seq) else 1.0
+        self.ex, self.ey, self.ez = 0.031 * g * self.k["eye_sp"] * (1 + 0.12 * (es - 1)), self.hy + 0.012 - 0.004 * (es - 1), 0.0655 - 0.006 * (es - 1)
+
+    def hairline(self, p):
+        """Signed distance-like value: > 0 where the scalp is covered by hair."""
+        q = p - V(0, self.hy + 0.01, -0.01)
+        az = np.arctan2(q[:, 0], q[:, 2])                    # 0 = front
+        el = np.arctan2(q[:, 1], np.hypot(q[:, 0], q[:, 2]))
+        a = np.abs(az)
+        # front hairline high and rounded, slightly higher at the temples,
+        # comes down in front of the ears, low at the nape
+        e0 = np.interp(a, [0, 0.3, 0.6, 0.95, 1.3, 1.75, 3.2],
+                       [0.74, 0.72, 0.66, 0.42, -0.02, -0.55, -0.75])
+        if not self.f:
+            e0 = e0 + 0.03 * smoothstep(0.2, 0.6, a) * smoothstep(1.1, 0.7, a)   # gentle temple recession
+        return el - e0
+
+    def lips(self, p, parts=False):
+        f, hy = self.f, self.hy
+        ux = p[:, 0] / 0.021
+        bow = 0.0011 * np.exp(-(ux * 4) ** 2)                 # cupid's-bow dip
+        K = self.k
+        upper = _ell(p, V(0, hy - 0.0553, 0.0795), V((0.02 if f else 0.021) * K["lip_w"], (0.0045 if f else 0.0036) * K["lip_f"], 0.0075)) + bow
+        lower = _ell(p, V(0, hy - 0.0628, 0.0775), V((0.017 if f else 0.018) * K["lip_w"], (0.0058 if f else 0.0048) * K["lip_f"], 0.0082))
+        if parts:
+            return upper, lower
+        return _smin(upper, lower, 0.002)
+
+    def head_parts(self, p):
+        f, hy = self.f, self.hy
+        P = {}
+        g = (0.94 if f else 1.0) * self.k["face"]          # overall facial scale
+        K = self.k
+        cr = _ell(p, V(0, hy + 0.02, -0.014), V(0.079 * g, 0.106, 0.095))
+        # jaw: a tapered block rounded into the skull
+        jw = (0.058 if f else 0.065) * K["jaw"]
+        jaw = _ell(p, V(0, hy - 0.045, 0.008), V(jw, 0.062, 0.07))
+        jaw = _smax(jaw, (p[:, 1] - (hy - 0.112)) * -1, 0.02)
+        chin = _ell(p, V(0, hy - 0.088, 0.04), V((0.02 if f else 0.026) * K["chin"], 0.018, 0.022))
+        head = _smin(_smin(cr, jaw, 0.05), chin, 0.03)
+        # flatten the face plane a little so it is not a balloon
+        head = _smax(head, p[:, 2] - (0.083 + 0.0 * p[:, 1]) - 0.9 * (p[:, 0] ** 2) * 0, 0.03)
+        for s in (-1, 1):
+            # cheekbones (zygomatic) high and lateral
+            head = _smin(head, _ell(p, V(s * 0.047 * g, hy - 0.006, 0.052), V(0.018, 0.012, 0.018 * K["cheek"])), 0.02)
+            # ears
+            head = _smin(head, _ell(p, V(s * 0.078 * g, hy - 0.008, -0.008), V(0.01, 0.03, 0.018)), 0.01)
+        # brow ridge (stronger on men)
+        head = _smin(head, _ell(p, V(0, hy + 0.027, 0.071), V(0.052, 0.008, 0.014 if f else 0.017)), 0.022)
+        # nose: bridge, tip, alae (nostril wings)
+        tipz = 0.079 + (0.017 if f else 0.021) * K["nose_p"]
+        nl = K["nose_l"]; nw = K["nose_w"]
+        bridge = _cap(p, V(0, hy + 0.012, 0.079), V(0, hy - 0.024 * nl, tipz - 0.006), 0.0058, 0.008 * nw)
+        tip = _ell(p, V(0, hy - 0.029 * nl, tipz - 0.006), V(0.0098 * nw, 0.009, 0.009))
+        nose = _smin(bridge, tip, 0.008)
+        for s in (-1, 1):
+            nose = _smin(nose, _ell(p, V(s * 0.0118 * nw, hy - 0.033 * nl, 0.085), V(0.0064 * nw, 0.0062, 0.0072)), 0.006)
+        # nostril holes
+        for s in (-1, 1):
+            nose = _smax(nose, -_ell(p, V(s * 0.0064 * nw, hy - 0.0335 * nl - 0.006, 0.089), V(0.004 * nw, 0.0021, 0.004)), 0.002)
+        head = _smin(head, nose, 0.009)
+        # philtrum groove and lips with a cupid's bow
+        head = _smax(head, -_ell(p, V(0, hy - 0.047, 0.088), V(0.0035, 0.0055, 0.004)), 0.004)
+        head = _smin(head, self.lips(p), 0.011)
+        # mouth line: a thin carve between the lips
+        head = _smax(head, -_ell(p, V(0, hy - 0.0593, 0.09), V(0.02, 0.0009, 0.008)), 0.0015)
+        # eye sockets and eyes, with real eyelids
+        ex, ey, ez = self.ex, self.ey, self.ez
+        for s in (-1, 1):
+            head = _smax(head, -_ell(p, V(s * ex, ey + 0.001, ez + 0.009 * self.es), V(0.0165, 0.012, 0.012) * self.es), 0.005)
+        eyes = 9.0 + 0 * p[:, 0]
+        lids = eyes.copy()
+        for s in (-1, 1):
+            c = V(s * ex, ey, ez)
+            es = self.es
+            q = (p - c) / es
+            ball = (np.linalg.norm(q, axis=-1) - 0.012) * es
+            eyes = np.minimum(eyes, ball)
+            shell = np.linalg.norm(q, axis=-1) - 0.0128
+            # upper lid covers the top of the ball, its edge tilts up outward
+            up_edge = 0.0042 * self.k["lid"] + 0.0012 * (q[:, 0] * s) / 0.012
+            ul = _smax(shell, up_edge - q[:, 1], 0.0008)
+            lo_edge = -0.0058 + 0.0006 * (q[:, 0] * s) / 0.012
+            ll = _smax(shell, q[:, 1] - lo_edge, 0.0008)
+            lid = np.minimum(ul, ll)
+            lid = _smax(lid, q[:, 2] - 0.0135, 0.001)        # only the front half
+            lids = np.minimum(lids, lid * es)
+            # upper-lid crease fold
+            lids = np.minimum(lids, es * _smax(np.linalg.norm(q - V(0, 0.0045, -0.001), axis=-1) - 0.0132,
+                                               -(q[:, 1] - 0.0075), 0.001))
+        head = _smin(head, lids, 0.0025)
+        if self.beard:
+            bzone = smoothstep(hy - 0.035, hy - 0.06, p[:, 1]) * smoothstep(-0.02, 0.02, p[:, 2]) * (p[:, 1] > hy - 0.14)
+            head = head - 0.006 * bzone * (0.8 + 0.2 * perlin2(p[:, 0] * 300, p[:, 1] * 120, 22))
+        P["head"] = head
+        P["eyes"] = eyes
+        # ---- hair: a shell over the skull, cut by the hairline
+        # hair lies flat at the hairline and gains volume behind it
+        hl = self.hairline(p)
+        thick = (0.004 + 0.011 * smoothstep(-0.02, 0.35, hl)) * (1.0 if self.style != "short" else 0.9)
+        skull = _ell(p, V(0, hy + 0.02, -0.014), V(0.079 * g, 0.106, 0.095))
+        hair = _smax(skull - thick, -hl * 0.09, 0.004)
+        # strand clumps: shallow grooves running back from the hairline,
+        # and a side part
+        q = p - V(0, hy + 0.02, -0.014)
+        az = np.arctan2(q[:, 0], q[:, 2])
+        el = np.arctan2(q[:, 1], np.hypot(q[:, 0], q[:, 2]))
+        clump = perlin2(az * 26 + 3 * el, el * 2.5, 17)
+        hair = hair + 0.0016 * np.abs(clump) * smoothstep(0.0, 0.2, hl)
+        if self.style in ("long", "ponytail", "bun", "short"):
+            part_x = 0.022 if self.part > 0 else -0.022
+            groove = np.where((q[:, 1] > 0.05) & (q[:, 2] > -0.04) & (self.style != "short"),
+                              0.0012 - np.abs(p[:, 0] - part_x), -9.0)
+            hair = _smax(hair, groove, 0.002)
+        if self.style in ("long", "ponytail", "bun"):
+            if self.style == "long":
+                extra = _ell(p, V(0, hy - 0.13, -0.055), V(0.09, 0.21, 0.05))
+                for s in (-1, 1):
+                    side = _ell(p, V(s * 0.08, hy - 0.075, -0.012), V(0.022, 0.13, 0.05))
+                    extra = _smin(extra, side, 0.03)
+                # keep the face clear: cut the falls in front of the cheeks
+                extra = _smax(extra, p[:, 2] - (0.02 + 0.5 * np.maximum(np.abs(p[:, 0]) - 0.055, 0)), 0.01)
+                hair = _smin(hair, extra, 0.03)
+            elif self.style == "ponytail":
+                hair = _smin(hair, _cap(p, V(0, hy + 0.01, -0.09), V(0, hy - 0.17, -0.14), 0.03, 0.018), 0.03)
+            else:
+                hair = _smin(hair, np.linalg.norm(p - V(0, hy + 0.105, -0.05), axis=-1) - 0.042, 0.03)
+        if self.style == "bald":
+            hair = hair * 0 + 9
+        if self.curl:
+            hair = hair - self.curl * fbm2(p[:, 0] * 90, p[:, 1] * 90 + p[:, 2] * 40, 2, seed=3)
+        P["hair"] = hair
+        return P
 
     # --------------------------------------------------------------- geometry
     def parts(self, p):
         f, H, hy = self.f, self.H, self.hy
         P = {}
-        # ---- head
-        cr = _ell(p, V(0, hy, -0.004), V(0.077, 0.096, 0.088))
-        jaw = _ell(p, V(0, hy - 0.046, 0.01), V(0.056 if f else 0.064, 0.058, 0.066))
-        chin = _ell(p, V(0, hy - 0.082, 0.036), V(0.021 if f else 0.027, 0.02, 0.024))
-        head = _smin(_smin(cr, jaw, 0.045), chin, 0.03)
-        for s in (-1, 1):
-            head = _smin(head, _ell(p, V(s * 0.036, hy - 0.03, 0.062), V(0.025, 0.024, 0.024)), 0.03)   # cheek
-            head = _smin(head, _ell(p, V(s * 0.082, hy - 0.012, -0.004), V(0.011, 0.029, 0.019)), 0.012)  # ear
-        head = _smin(head, _ell(p, V(0, hy + 0.03, 0.07), V(0.06, 0.009, 0.016)), 0.03)               # brow ridge
-        nose = _smin(_cap(p, V(0, hy + 0.004, 0.073), V(0, hy - 0.034, 0.087), 0.0075, 0.0105),
-                     _ell(p, V(0, hy - 0.04, 0.09), V(0.0125, 0.009, 0.011)), 0.01)
-        nose = _smin(nose, _ell(p, V(-0.0105, hy - 0.044, 0.082), V(0.0065, 0.006, 0.006)), 0.008)
-        nose = _smin(nose, _ell(p, V(0.0105, hy - 0.044, 0.082), V(0.0065, 0.006, 0.006)), 0.008)
-        head = _smin(head, nose, 0.012)
-        lips = _smin(_ell(p, V(0, hy - 0.063, 0.078), V(0.019, 0.005, 0.008)), _ell(p, V(0, hy - 0.071, 0.077), V(0.017, 0.0065, 0.008)), 0.003)
-        head = _smin(head, lips, 0.006)
-        for s in (-1, 1):  # eye sockets carve the face so the eyes sit inside it
-            head = _smax(head, -_ell(p, V(s * 0.033, hy + 0.012, 0.075), V(0.0145, 0.0105, 0.010)), 0.006)
-        P["head"] = head
-        P["eyes"] = np.minimum(np.linalg.norm(p - V(-0.033, hy + 0.012, 0.0685), axis=-1) - 0.0115,
-                               np.linalg.norm(p - V(0.033, hy + 0.012, 0.0685), axis=-1) - 0.0115)
-        # ---- hair
-        cap = _ell(p, V(0, hy + 0.012, -0.016), V(0.089, 0.11, 0.102))
-        yh = p[:, 1] - hy
-        boundary = np.clip(3.0 * (yh - 0.036 + 0.7 * np.abs(p[:, 0])), -0.03, 0.16)
-        hair = _smax(cap, p[:, 2] - boundary, 0.01)
-        if self.style in ("long", "ponytail", "bun"):
-            if self.style == "long":
-                back = _ell(p, V(0, hy - 0.14, -0.06), V(0.098, 0.22, 0.052))
-                hair = _smin(hair, back, 0.05)
-                for s in (-1, 1):
-                    hair = _smin(hair, _ell(p, V(s * 0.082, hy - 0.08, -0.012), V(0.022, 0.12, 0.045)), 0.03)
-            elif self.style == "ponytail":
-                hair = _smin(hair, _cap(p, V(0, hy + 0.0, -0.09), V(0, hy - 0.17, -0.14), 0.03, 0.018), 0.03)
-            else:
-                hair = _smin(hair, np.linalg.norm(p - V(0, hy + 0.105, -0.05), axis=-1) - 0.042, 0.03)
-        if self.style == "bald":
-            hair = hair * 0 + 9
-        P["hair"] = hair - 0.0 + self.curl * (fbm2(p[:, 0] * 90, p[:, 1] * 90 + p[:, 2] * 40, 2, seed=3) if self.curl else 0)
+        # ---- head (proportions from the classical canon: eyes at half
+        # height, eye-width spacing, nose base halfway eyes->chin, mouth a
+        # third of the way nose->chin)
+        P.update(self.head_parts(p))
         # ---- neck + torso
         sy = H * 0.82                                  # shoulder height
         P["neck"] = _cap(p, V(0, hy - 0.095, -0.012), V(0, sy + 0.015, 0.0), 0.036 if f else 0.047, 0.046 if f else 0.058)
@@ -192,10 +304,11 @@ class Figure:
             if k in ("head", "neck", "hands"):
                 skin |= m
             elif k == "hair":
-                yh_ = p[:, 1] - self.hy
-                edge = np.clip((np.clip(3.0 * (yh_ - 0.036 + 0.7 * np.abs(p[:, 0])), -0.03, 0.16) - p[:, 2]) / 0.02, 0, 1)
-                hl = np.where((self.style != "bald") & (p[:, 2] > 0.0), edge, 1.0)[:, None]
-                alb[m] = (self.skin * 0.78 * (1 - hl) + self.hair * hl)[m]
+                q_ = p - V(0, self.hy + 0.02, -0.014)
+                near_scalp = _ell(p, V(0, self.hy + 0.02, -0.014), V(0.079, 0.106, 0.095)) < 0.02
+                edge = np.where(near_scalp & (q_[:, 1] > -0.03), smoothstep(0.0, 0.07, self.hairline(p)), 1.0)
+                hl = np.where(self.style != "bald", edge, 1.0)[:, None]
+                alb[m] = (self.skin * 0.85 * (1 - hl) + self.hair * hl)[m]
                 hair[m] = True
             elif k == "eyes":
                 eyem |= m
@@ -204,7 +317,9 @@ class Figure:
                 alb[m] = np.where(lower[m][:, None], self.bottom if not self.dress else self.top, self.top)
                 cloth |= m
                 # exposed neckline / chest skin
-                nk = m & (p[:, 1] > sy - 0.12) & (p[:, 2] > 0.02) & (np.abs(p[:, 0]) < 0.055) & (p[:, 1] > sy - 0.04 - 0.8 * np.abs(p[:, 0])) & (not self.armor)
+                # rounded scoop neckline
+                scoop = ((p[:, 0] / 0.08) ** 2 + ((p[:, 1] - (sy + 0.04)) / 0.095) ** 2) < 1.0
+                nk = m & scoop & (p[:, 2] > 0.0) & (not self.armor)
                 if self.f:
                     alb[nk], cloth[nk], skin[nk] = self.skin, False, True
             elif k == "arms":
@@ -224,23 +339,57 @@ class Figure:
             elif k == "feet":
                 alb[m] = (0.06, 0.05, 0.05)
                 cloth |= m
-        hy = self.hy
-        face = (p[:, 2] > 0.045) & (np.abs(p[:, 1] - hy) < 0.12) & skin
+        hy, ex, ey, ez = self.hy, self.ex, self.ey, self.ez
+        face = (p[:, 2] > 0.03) & (np.abs(p[:, 1] - hy) < 0.13) & skin
+        dark = self.hair * 0.6 + 0.01 if float(self.hair.mean()) > 0.4 else np.minimum(self.hair * 0.5, 0.16) + 0.012
         for s in (-1, 1):
-            # brows
-            bx = p[:, 0] - s * 0.036
-            brow = (np.abs(bx) < 0.03) & (np.abs(p[:, 1] - (hy + 0.03 + 0.012 * (bx * s) / 0.03 * 0.6)) < (0.0028 if self.f else 0.0045)) & face
-            alb[brow] = self.hair * 0.55 + 0.02
-            # eyelash / lid shadow ring
-            r = np.hypot(p[:, 0] - s * 0.034, (p[:, 1] - (hy + 0.012)) * 1.25)
-            ring = face & (r < 0.0175) & (r > 0.0105)
-            alb[ring] *= 0.8
-            # cheek blush
-            bl = np.exp(-(((p[:, 0] - s * 0.05) / 0.028) ** 2 + ((p[:, 1] - (hy - 0.036)) / 0.02) ** 2))
-            alb[face] = alb[face] * (1 - 0.18 * bl[face, None]) + np.array([0.75, 0.25, 0.22]) * 0.18 * bl[face, None]
-        lw = np.exp(-(((p[:, 0]) / 0.02) ** 4 + ((p[:, 1] - (hy - 0.067)) / 0.0085) ** 2))
-        lipc = np.array([0.66, 0.26, 0.28]) if self.f else np.array([0.58, 0.33, 0.3])
+            # brows: arched, thick at the inner end, tapering outward, drawn
+            # as short slanted hair strokes
+            u = (p[:, 0] * s - ex) / 0.021
+            yb = ey + 0.0188 + 0.0042 * (1 - ((u - 0.3) / 1.35) ** 2)
+            th = self.k["brow"] * (0.0042 - 0.0018 * np.clip((u + 1) / 2.1, 0, 1)) * (0.9 if self.f else 1.25)
+            stroke = 0.55 + 0.45 * np.sin((p[:, 0] * s * 1.0 + (p[:, 1] - yb) * 0.6) * 2600)
+            w = smoothstep(th, th * 0.35, np.abs(p[:, 1] - yb)) * smoothstep(-1.15, -0.85, u) * smoothstep(1.2, 0.95, u)
+            w = (w * (0.7 + 0.3 * stroke))[:, None] * face[:, None]
+            alb = alb * (1 - 0.92 * w) + dark * 0.92 * w
+            # eyelids: a little darker and warmer; lash line along the upper lid
+            q = (p - V(s * ex, ey, ez)) / self.es
+            rr = np.linalg.norm(q, axis=-1)
+            onlid = face & (rr < 0.0155) & (q[:, 2] > -0.002)
+            up_edge = 0.0042 * self.k["lid"] + 0.0012 * (q[:, 0] * s) / 0.012
+            lash = onlid & (q[:, 1] > up_edge - 0.0006) & (q[:, 1] < up_edge + (0.0016 if self.f else 0.001))
+            lo_edge = -0.0058 + 0.0006 * (q[:, 0] * s) / 0.012
+            lowlash = onlid & (q[:, 1] < lo_edge + 0.0004) & (q[:, 1] > lo_edge - 0.0007)
+            alb[onlid] *= np.array([0.9, 0.82, 0.8])
+            alb[lash] = 0.025
+            alb[lowlash] *= 0.55
+            # cheek warmth
+            bl = np.exp(-(((p[:, 0] - s * 0.046) / 0.026) ** 2 + ((p[:, 1] - (hy - 0.024)) / 0.02) ** 2))
+            k = (0.22 if self.f else 0.1) * bl[face, None]
+            alb[face] = alb[face] * (1 - k) + np.array([0.78, 0.3, 0.27]) * k
+        # lips from the lip geometry itself
+        up, lo = self.lips(p, parts=True)
+        lw = smoothstep(0.0022, -0.0004, np.minimum(up, lo)) * face
+        lipc = self.skin * np.array([0.88, 0.66, 0.66]) + (np.array([0.1, 0.0, 0.02]) if self.f else 0)
         alb = np.where(face[:, None], alb * (1 - lw[:, None]) + lipc * lw[:, None], alb)
+        # stubble shadow on men
+        if self.beard:
+            ragged = 0.004 * perlin2(p[:, 0] * 200, p[:, 2] * 200, 23)
+            top = hy - 0.036 - 0.012 * smoothstep(0.03, 0.0, np.abs(p[:, 0])) * 0 + 0.008 * smoothstep(0.02, 0.06, np.abs(p[:, 0]))
+            jaw_zone = smoothstep(top + ragged, top - 0.012 + ragged, p[:, 1])
+            # moustache
+            jaw_zone = jaw_zone + smoothstep(0.003, -0.001, np.abs(p[:, 1] - (hy - 0.049)) - 0.003) * smoothstep(0.03, 0.022, np.abs(p[:, 0]))
+            bz = np.clip(jaw_zone, 0, 1) * smoothstep(-0.02, 0.01, p[:, 2]) * skin * (p[:, 1] > hy - 0.13)
+            bz = bz * (1 - smoothstep(0.003, 0.0, np.minimum(*self.lips(p, parts=True))))
+            tex = 0.6 + 0.4 * np.abs(perlin2(p[:, 0] * 900, p[:, 1] * 300, 21))
+            bc = np.minimum(self.hair, 0.35)[None, :] * tex[:, None]
+            alb = alb * (1 - 0.9 * bz[:, None]) + bc * 0.9 * bz[:, None]
+            hair = hair | (bz > 0.5)
+            skin = skin & ~(bz > 0.5)
+        elif not self.f:
+            bm = smoothstep(hy - 0.03, hy - 0.05, p[:, 1]) * smoothstep(0.02, 0.05, p[:, 2]) * face
+            bm = bm * (1 - lw)
+            alb = alb * (1 - 0.13 * bm[:, None])
         return alb, skin, hair, cloth, eyem, idx
 
 
@@ -342,13 +491,15 @@ def render_buffers(look: Look, seed: int, size, quality="standard"):
                 pore = np.stack([perlin2(p[:, 0] * 420, p[:, 1] * 420, 5), perlin2(p[:, 2] * 420, p[:, 1] * 420, 6), perlin2(p[:, 0] * 420, p[:, 2] * 420, 7)], -1)
                 nrm = np.where(skin[:, None], nrm + pore * 0.045, nrm)
                 alb = np.where(skin[:, None], alb * (0.96 + 0.07 * fbm2(p[:, 0] * 60, p[:, 1] * 60 + p[:, 2] * 50, 3, seed=seed))[:, None], alb)
+            if fig.age > 0 and skin.any():
+                nrm, alb = _wrinkles(fig, p, nrm, alb, skin)
             if cloth.any():
                 weave = (0.5 + 0.5 * np.sin(p[:, 0] * 900) * np.sin(p[:, 1] * 900)) * 0.06
                 folds = fbm2(p[:, 0] * 9 + p[:, 1] * 3, p[:, 1] * 11 + p[:, 2] * 5, 4, seed=seed + 4)
                 nrm = np.where(cloth[:, None], nrm + np.stack([folds * 0.18, perlin2(p[:, 1] * 12, p[:, 0] * 8, 3) * 0.12, folds * 0.1], -1), nrm)
                 alb = np.where(cloth[:, None], alb * (0.9 + weave + 0.12 * folds)[:, None], alb)
             streak = 0.5 + 0.5 * perlin2(p[:, 0] * 520 + p[:, 2] * 200, p[:, 1] * 22, 9)
-            alb = np.where(hair[:, None], alb * (0.55 + 0.9 * streak)[:, None] + 0.0, alb)
+            alb = np.where(hair[:, None], alb * (0.7 + 0.6 * streak)[:, None] + 0.0, alb)
             nrm = nrm / (np.linalg.norm(nrm, axis=-1, keepdims=True) + 1e-9)
             # ---- lighting
             ndl = np.clip(nrm @ L, 0, 1)
@@ -378,7 +529,7 @@ def render_buffers(look: Look, seed: int, size, quality="standard"):
             hv = L + v; hv /= np.linalg.norm(hv, axis=-1, keepdims=True)
             nh = np.clip((nrm * hv).sum(-1), 0, 1)
             oil = 0.6 + 0.5 * smoothstep(-0.03, 0.04, p[:, 1] - (fig.hy - 0.04)) * (np.abs(p[:, 0]) < 0.03)
-            spec = (0.10 * nh ** 14 + 0.16 * nh ** 70) * oil * sh
+            spec = (0.05 * nh ** 12 + 0.09 * nh ** 60) * oil * sh
             col += (skin * 1.0)[:, None] * spec[:, None] * key * 0.9
             col += (cloth * (0.05 * nh ** 8 + fres * 0.08))[:, None] * key * sh[:, None]
             # hair: anisotropic Kajiya-Kay highlight along strand direction
@@ -392,32 +543,69 @@ def render_buffers(look: Look, seed: int, size, quality="standard"):
             # eyes: sclera, iris with radial fibres, pupil, cornea glint
             if eyem.any():
                 sgn = np.where(p[:, 0] > 0, 1, -1)
-                lc = p - np.stack([sgn * 0.033, np.full(m, fig.hy + 0.012), np.full(m, 0.0685)], -1)
+                lc = (p - np.stack([sgn * fig.ex, np.full(m, fig.ey), np.full(m, fig.ez)], -1)) / fig.es
                 rho = np.hypot(lc[:, 0], lc[:, 1])
                 ang = np.arctan2(lc[:, 1], lc[:, 0])
                 front = lc[:, 2] > 0.004
-                iris = front & (rho < 0.0072)
+                iris = front & (rho < 0.0059)
                 fibre = 0.65 + 0.5 * perlin2(ang * 7, rho * 700, 11) + 0.25 * np.sin(ang * 23)
-                iris_c = fig.eye[None, :] * fibre[:, None] * (0.7 + 0.5 * smoothstep(0.0055, 0.0025, rho))[:, None]
-                iris_c = np.where((rho > 0.0062)[:, None], iris_c * 0.45, iris_c)
-                pupil = front & (rho < 0.003)
+                iris_c = fig.eye[None, :] * fibre[:, None] * (0.7 + 0.6 * smoothstep(0.0048, 0.0022, rho))[:, None]
+                iris_c = iris_c * (1 - 0.6 * smoothstep(0.0046, 0.0059, rho))[:, None]   # limbal ring
+                pupil = front & (rho < 0.0022)
                 sclera = np.array([0.9, 0.88, 0.86]) * (0.82 + 0.18 * np.clip(lc[:, 2] * 30, 0, 1))[:, None]
                 ec = np.where(iris[:, None], iris_c, sclera)
                 ec = np.where(pupil[:, None], 0.01, ec)
-                lid = (lc[:, 1] > 0.0062 - 0.002 * np.abs(lc[:, 0]) / 0.01) | (lc[:, 1] < -0.0088)
-                lid_c = fig.skin[None, :] * (0.78 + 0.1 * (lc[:, 1] > 0)[:, None])
-                ec = np.where(lid[:, None], lid_c, ec)
+                # the upper lid shadows the top of the eye; sclera pinker at the corners
+                ec = ec * (1 - 0.45 * smoothstep(0.0, 0.0045, lc[:, 1]))[:, None]
+                ec = np.where(iris[:, None], ec, ec * (1 - 0.12 * smoothstep(0.004, 0.011, np.abs(lc[:, 0])))[:, None] + np.array([0.05, 0.0, 0.0]) * smoothstep(0.006, 0.011, np.abs(lc[:, 0]))[:, None])
                 ec = ec * (0.75 + 0.25 * sh[:, None]) * ao[:, None] ** 0.8
                 glint = np.clip((nrm * hv).sum(-1), 0, 1) ** 220 * 6.0 * front
                 eye_col = ec * (diff[:, None] * 0.5 + 0.55) + glint[:, None]
                 col = np.where(eyem[:, None], eye_col, col)
             # rim light
-            col += (fres * (0.25 + 0.55 * np.clip(nrm @ (-0.7 * right + 0.2 * up - 0.7 * fwd).astype(np.float32), 0, 1)))[:, None] * bg_c * 3.0 * ao[:, None]
+            col += (fres ** 2 * (0.15 + 0.85 * np.clip(nrm @ (-0.7 * right + 0.2 * up - 0.7 * fwd).astype(np.float32), 0, 1)))[:, None] * bg_c * 1.6 * ao[:, None]
             img[sl] = col
             nrm_b[sl], alb_b[sl], skin_b[sl], hair_b[sl], depth_b[sl], eye_b[sl] = nrm, alb, skin, hair, t[sl], eyem
     out = img.reshape(H, W, 3)
     return dict(img=out.astype(np.float32), albedo=alb_b.reshape(H, W, 3), normal=nrm_b.reshape(H, W, 3), depth=depth_b.reshape(H, W),
                 mask=hit.reshape(H, W), skin=skin_b.reshape(H, W), hair=hair_b.reshape(H, W), eyes=eye_b.reshape(H, W), bg=bg_c, light=L, camdir=(fwd, right, up))
+
+
+def _wrinkles(fig, p, nrm, alb, skin):
+    """Age lines: forehead furrows, crow's feet, nasolabial folds, under-eye
+    bags, slight blotchiness -- drawn into the normals and albedo."""
+    a, hy = fig.age, fig.hy
+    x, y = p[:, 0], p[:, 1]
+    face = skin & (p[:, 2] > 0.03)
+    dn = np.zeros_like(nrm)
+    dark = np.zeros(len(p), dtype=np.float32)
+    # forehead furrows
+    ph = (y - hy) * 1150 + 2.5 * np.sin(x * 70)
+    fm = smoothstep(hy + 0.04, hy + 0.05, y) * smoothstep(hy + 0.09, hy + 0.075, y) * smoothstep(0.05, 0.03, np.abs(x))
+    dn[:, 1] += 0.35 * np.sin(ph) * fm
+    dark += 0.18 * np.cos(ph * 0.5) ** 12 * fm
+    for s in (-1, 1):
+        # crow's feet fanning from the outer eye corner
+        cx, cy = s * (fig.ex + 0.017), fig.ey
+        r = np.hypot(x - cx, y - cy)
+        th = np.arctan2(y - cy, (x - cx) * s)
+        cm = smoothstep(0.003, 0.006, r) * smoothstep(0.018, 0.01, r) * ((x - cx) * s > -0.002)
+        dark += 0.22 * np.cos(th * 9) ** 10 * cm
+        dn[:, 1] += 0.15 * np.sin(th * 18) * cm
+        # nasolabial fold: from beside the nose wing down past the mouth corner
+        ax_, ay_, bx_, by_ = s * 0.017, hy - 0.03, s * 0.029, hy - 0.066
+        t = np.clip(((x - ax_) * (bx_ - ax_) + (y - ay_) * (by_ - ay_)) / ((bx_ - ax_) ** 2 + (by_ - ay_) ** 2), 0, 1)
+        d = np.hypot(x - ax_ - t * (bx_ - ax_), y - ay_ - t * (by_ - ay_))
+        nm = smoothstep(0.004, 0.0, d)
+        dark += 0.25 * nm
+        dn[:, 0] += -s * 0.35 * nm * np.sign(x - ax_ - t * (bx_ - ax_)) * s
+        # under-eye bags
+        um = smoothstep(0.004, 0.0, np.abs(np.hypot((x - s * fig.ex) * 0.8, y - (fig.ey - 0.011)) - 0.009)) * (y < fig.ey - 0.008)
+        dark += 0.15 * um
+    blot = fbm2(x * 140, y * 140, 3, seed=31)
+    alb = np.where(face[:, None], alb * (1 - a * np.clip(dark, 0, 0.5))[:, None] * (1 + 0.06 * a * blot)[:, None], alb)
+    nrm = np.where(face[:, None], nrm + a * dn, nrm)
+    return nrm, alb
 
 
 def self_hair_lum(c):

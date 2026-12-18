@@ -3,7 +3,7 @@ import numpy as np
 
 from .look import Look
 from .noise import fbm2, hash01, mix, perlin2, ridged2, smoothstep, warp2
-from .palette import cosine_palette, hue_palette
+from .palette import cosine_palette, hsv, hue_palette
 
 JULIA_C = [(-0.8, 0.156), (-0.4, 0.6), (0.285, 0.01), (-0.70176, -0.3842), (-0.835, -0.2321), (0.37, 0.1), (-0.123, 0.745)]
 MANDEL_TARGETS = [(-0.7453, 0.1127, 0.012), (-0.1015, 0.9563, 0.02), (-0.745, 0.113, 0.05),
@@ -17,9 +17,19 @@ def _coords(W, H, supersample=1):
     return ((xx + .5) / W * 2 - 1) * aspect, (1 - (yy + .5) / H * 2)
 
 
+_BASE_HUE = [None]
+
+
 def _shade_palette(t, hue, kind, seed):
+    """Cosine palette pulled toward the scene's dominant hue, so the colour
+    word in the prompt really decides the picture's colours."""
     a, b, c, d = hue_palette(hue, kind)
-    return cosine_palette(t, a, b, c, d)
+    cos = cosine_palette(t, a, b, c, d)
+    h0 = _BASE_HUE[0] if _BASE_HUE[0] is not None else hue
+    tt = np.clip(np.asarray(t, dtype=np.float32) % 1.0, 0, 1)[..., None]
+    dark, mid, light = hsv(h0, 0.85, 0.25), hsv(h0, 0.75, 0.85), hsv(h0 + 0.04, 0.25, 1.0)
+    ramp = np.where(tt < 0.5, dark + (mid - dark) * (tt / 0.5), mid + (light - mid) * ((tt - 0.5) / 0.5))
+    return (0.4 * cos + 0.6 * ramp).astype(np.float32)
 
 
 def fractal(W, H, rng, hue, julia=False, iters=400, seed=0):
@@ -196,6 +206,7 @@ def render_abstract(look: Look, seed: int, size, quality="standard"):
     W, H = size
     rng = np.random.default_rng(seed)
     hue = look.hue if look.hue else rng.random()
+    _BASE_HUE[0] = hue
     style = look.style if look.style in STYLES else STYLES[rng.integers(len(STYLES))]
     iters = {"draft": 220, "standard": 500, "high": 1000}.get(quality, 500)
     if style == "mandelbrot":

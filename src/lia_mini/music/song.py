@@ -11,7 +11,8 @@ import re
 
 import numpy as np
 
-from .engine import MAJOR, MINOR, NOTE, SR, STYLES, compose, fft_conv, render, reverb_ir
+from .arranger import compose as arr_compose, plan as arr_plan
+from .engine import NOTE, SR, fft_conv, render, reverb_ir
 
 # rhythm cells in beats
 _CELLS = {1: [[2.0]], 2: [[1, 1], [1.5, .5]], 3: [[1, .5, .5], [.5, .5, 1], [1, 1, 1]],
@@ -42,12 +43,11 @@ def _rhythm(n_syl, beats, rng):
 
 def compose_melody(lines, style, key, seed, low=60, high=76, lead_in_bars=2):
     from ..voice.sing import syllabify
-    S = STYLES[style]
+    A = arr_plan(style, seed)
     rng = np.random.default_rng(seed + 101)
-    scale = MINOR if S["minor"] else MAJOR
+    scale = A.scale
     root = NOTE[key]
-    prog = S["prog"]
-    beat = 60 / S["bpm"]
+    prog = A.prog
     pcs = [(root + s) % 12 for s in scale]
 
     def chord_pcs(bar):
@@ -122,9 +122,8 @@ def song(lyrics: str, style="piano", key="C", voice="luna", seed=1):
     low, high = (57, 74) if v.femininity > 0.5 else (45, 62)
     notes, end_bar = compose_melody(lines, style, key, seed, low, high)
     bars = end_bar + 2
-    S = STYLES[style]
-    ev, bpm, total = compose(style, key, bars, seed, melody=False)
-    inst = render(ev, total, seed, lofi=(style == "lofi"))
+    ev, bpm, total, A = arr_compose(style, key, bars, seed, melody=False)
+    inst = render(ev, total, seed, reverb=0.26, lofi=A.lofi)
     vocal = sing(" ".join(lines), notes, v, bpm=bpm, seed=seed, t_start=0.0)
     n = len(inst)
     voc = np.zeros(n)

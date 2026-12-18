@@ -13,7 +13,7 @@ def main():
     i.add_argument("--quality", choices=["draft", "standard", "high"], default="standard")
     m = sub.add_parser("music", help="compose + synthesize WAV (M-1)")
     m.add_argument("-o", "--out", default="out.wav")
-    m.add_argument("--style", choices=["piano", "lofi", "cinematic", "happy"], default="piano")
+    m.add_argument("--style", default="piano", help="piano lofi cinematic happy ballad folk ambient jazz rock edm hiphop synthwave reggae bossa classical orchestral")
     m.add_argument("--key", default="A")
     m.add_argument("--bars", type=int, default=16)
     m.add_argument("--seed", type=int, default=1)
@@ -27,9 +27,14 @@ def main():
     s.add_argument("lyrics", help="lines separated by '/' or newlines")
     s.add_argument("-o", "--out", default="song.wav")
     s.add_argument("--voice", default="luna")
-    s.add_argument("--style", choices=["piano", "lofi", "cinematic", "happy"], default="piano")
+    s.add_argument("--style", default="piano")
     s.add_argument("--key", default="C")
     s.add_argument("--seed", type=int, default=1)
+    c = sub.add_parser("create", help="ONE model: any mix of image, music, speech, sung song and MP4 video from a prompt")
+    c.add_argument("prompt")
+    c.add_argument("-o", "--out-dir", default="lia_out")
+    c.add_argument("--seed", type=int)
+    c.add_argument("--quality", choices=["draft", "standard", "high"], default="standard")
     a = ap.parse_args()
     if a.cmd == "image":
         from .image import generate
@@ -43,6 +48,12 @@ def main():
         r = generate(a.prompt, a.seed, (w, h), a.quality)
         r.save(a.out)
         print(r.explanation, f"\nsaved {a.out} in {r.seconds:.1f}s")
+    elif a.cmd == "create":
+        from .studio import create
+        res = create(a.prompt, a.out_dir, a.seed, quality=a.quality)
+        print(res.pop("explanation"))
+        for k, v in res.items():
+            print(f"  {k}: {v}")
     elif a.cmd == "speak":
         from .voice import speak
         from .common.wavio import write_wav

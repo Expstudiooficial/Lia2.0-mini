@@ -40,10 +40,39 @@ class Smoke(unittest.TestCase):
 
     def test_template_catalog_is_large_and_unique(self):
         from lia_mini.image.catalog import templates, unique_check
+        import collections
         n, dup = unique_check()
-        self.assertGreaterEqual(n, 1000)
+        self.assertGreaterEqual(n, 10000)
         self.assertEqual(dup, [])
-        self.assertEqual(len({p for _, p, _ in templates()}), n)
+        T = templates()
+        self.assertEqual(len({p for _, _, p, _ in T}), n)
+        per = collections.Counter(c for _, c, _, _ in T)
+        self.assertGreaterEqual(len(per), 20)
+        self.assertEqual(len(set(per.values())), 1)      # perfectly balanced
+
+    def test_arranger_variety_and_instruments(self):
+        from lia_mini.music.arranger import STYLES, plan
+        from lia_mini.music import instruments as I
+        sigs = {(A.mode, tuple(A.prog), A.groove, A.comp, A.lead, A.bpm) for st in STYLES for A in [plan(st, s) for s in range(6)]}
+        self.assertGreater(len(sigs), 80)
+        for nm in ("guitar", "flute", "violin", "epiano", "marimba", "brass", "choir"):
+            x = getattr(I, nm)(62, 0.4, 0.7)
+            self.assertTrue(np.isfinite(x).all() and np.abs(x).max() > 0.01)
+        from lia_mini.music.engine import make
+        a, _ = make("folk", "G", 4, 2)
+        self.assertLessEqual(np.abs(a).max(), 0.9)
+
+    def test_unified_model_understands_requests(self):
+        from lia_mini.studio import understand
+        r = understand("a sad song about rain with luna singing and a music video")
+        self.assertEqual(r.wants, {"song", "video"})
+        self.assertEqual(r.mood, "sad")
+        self.assertEqual(understand("chill lofi beat with a picture of a neon city").wants, {"music", "image"})
+        self.assertEqual(understand('say "hello there" in the aria voice').voice, "aria")
+        self.assertIn("speech", understand('say "hello there"').wants)
+        self.assertEqual(understand("draw a snowy forest").wants, {"image"})
+        from lia_mini.lyrics import write
+        self.assertGreaterEqual(len(write(["rain"], "sad", 12, 1)), 12)
 
     def test_voice_speak_and_g2p(self):
         from lia_mini.voice import speak

@@ -12,9 +12,9 @@ from .look import Look
 # concept -> trigger words (stems are matched by prefix after typo repair)
 LEX = {
     # scene families
-    "space": "space galaxy nebula cosmos cosmic universe planet planets astronaut stellar interstellar orbit exoplanet milkyway",
+    "space": "space galaxy nebula cosmos cosmic universe planet planets astronaut stellar interstellar orbit exoplanet milkyway cluster dust milky earth-like",
     "city": "city cityscape skyline metropolis downtown cyberpunk urban skyscraper skyscrapers streets blade",
-    "abstract": "abstract fractal mandelbrot julia mandala pattern psychedelic geometric kaleidoscope marble liquid crystal crystals shards ornament generative",
+    "abstract": "abstract fractal mandelbrot julia mandala pattern psychedelic geometric kaleidoscope marble liquid crystal crystals shards ornament generative glass mosaic stained swirls swirl ink molten flowing gem gems floral sacred geometry spiral zoom",
     # terrains
     "volcano": "volcano volcanic lava eruption crater",
     "island": "island islands beach coast coastal tropical lagoon atoll shore seaside archipelago",
@@ -81,7 +81,7 @@ for _c, _ws in LEX.items():
     for _w in _ws.split():
         _WORD2CONCEPT.setdefault(_w, []).append(_c)
 _ALL = sorted(set(_WORD2CONCEPT) | set(COLORS) | {"cloud", "clouds", "tree", "trees", "water", "seed"})
-STOP = set("shirt pants jeans dress skirt jacket coat hat suit sweater hoodie shoes boots top blouse tshirt gown cape robe armor armour scarf glasses beard old young elderly smiling happy sad angry standing sitting walking a an the of in on at with and or to for from by is are be it its this that some very over under into near above below scene image picture photo render painting art illustration view beautiful amazing stunning hyperrealistic realistic detailed ultra hd 4k 8k masterpiece high quality make generate create draw show me please about like style hair long short curly wavy straight blonde brunette brown ponytail bun bald anime manga cartoon chibi comic painted drawing sketch close closeup up bust full body headshot eyes eye beard bearded freckles deep gas giant hour middle aged mature senior grandma grandpa".split())
+STOP = set("shirt pants jeans dress skirt jacket coat hat suit sweater hoodie shoes boots top blouse tshirt gown cape robe armor armour scarf glasses beard old young elderly smiling happy sad angry standing sitting walking a an the of in on at with and or to for from by is are be it its this that some very over under into near above below scene image picture photo render painting art illustration view beautiful amazing stunning hyperrealistic realistic detailed ultra hd 4k 8k masterpiece high quality make generate create draw show me please about like style hair long short curly wavy straight blonde brunette brown ponytail bun bald anime manga cartoon chibi comic painted drawing sketch close closeup up bust full body headshot eyes eye beard bearded freckles deep gas giant hour middle aged mature senior grandma grandpa clothes outfit ginger way sky broken earth".split())
 
 
 def _repair(word):
@@ -375,8 +375,10 @@ def plan(prompt, seed=0):
     elif lk.scene == "abstract":
         pick = None
         for k, w in (("mandelbrot", "mandelbrot"), ("julia", "julia"), ("mandala", "mandala"), ("mandala", "kaleidoscope"),
-                     ("shards", "crystal"), ("shards", "crystals"), ("shards", "shards"), ("liquid", "marble"), ("liquid", "liquid"), ("flow", "pattern")):
-            if w in prompt.lower():
+                     ("shards", "crystal"), ("shards", "crystals"), ("shards", "shards"), ("shards", "mosaic"), ("shards", "glass"), ("shards", "gem"),
+                     ("liquid", "marble"), ("liquid", "liquid"), ("liquid", "ink"), ("liquid", "molten"), ("liquid", "swirl"),
+                     ("mandala", "floral"), ("mandala", "sacred"), ("mandala", "ornament"), ("flow", "pattern"), ("flow", "flowing")):
+            if re.search(r"\b" + w, prompt.lower()):
                 pick = k
                 break
         if "fractal" in prompt.lower() and pick is None:

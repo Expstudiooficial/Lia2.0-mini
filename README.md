@@ -1,11 +1,35 @@
 # Lia2.0-mini
 
-Three dedicated **NTOC (No Training, Only Code)** models for [Lia 2.0](https://github.com/Expstudiooficial/Lia2.0). No weights, no templates, no GPU, numpy only.
+**One model, Lia 2.0 mini**, built from three dedicated **NTOC (No Training, Only Code)** models for [Lia 2.0](https://github.com/Expstudiooficial/Lia2.0). No weights, no templates, no GPU, numpy only.
 
 - **PX-1 (image)**: every pixel is computed. Ray-marched terrain, water and forests, a physical atmosphere (Rayleigh/Mie/ozone), planets, city skylines and fractals. A lexicon planner (typo-tolerant, understands negation) turns a prompt into a scene and explains what it understood.
-- **M-1 (music)**: piano (inharmonic string model), pads, strings, bass, plucks and drums, composed by rule (progressions, motif development, voice-led chords) and mixed with a synthesized reverb.
+- **M-1 (music)**: 20 instruments, each a physical or spectral model:
+  - piano, steel and nylon guitar, electric guitar, harp;
+  - flute, violin, cello, brass;
+  - electric piano, organ, marimba, vibraphone, bells;
+  - synth lead, choir, pads and bass.
+
+  There are 16 styles: piano, lofi, cinematic, pop/happy, ballad, folk, ambient, jazz, rock, edm, hiphop, synthwave, reggae, bossa, classical and orchestral. Each style has several modes, chord progressions, drum grooves, playing patterns (strums, fingerpicking, arpeggios, stabs, skanks, walking bass) and lead instruments, and the seed picks one combination. The melody grows from a generated motif through intro, verse, chorus, bridge and outro sections. Across 16 styles × 20 seeds there are 308 distinct arrangements, so songs no longer all sound the same.
 - **V-1 (voice)**: text-to-speech and singing from a physical model of the human voice. Voices: `luna` (Lia's voice), `aria`, `nova`, `orion`, `kid`.
 
+## One model: `create`
+```
+python -m lia_mini create "a sad song about rain with luna singing and a music video"
+python -m lia_mini create "chill lofi beat with a picture of a neon city"
+python -m lia_mini create 'say "Hello, I am Lia" in the aria voice'
+python -m lia_mini create "epic orchestral music video"
+python -m lia_mini create "draw a snowy forest at night"
+```
+`create` reads the prompt, decides what to make and writes the files to `lia_out/`. It can make any mix of these:
+- a picture;
+- instrumental music;
+- speech;
+- a full song with sung vocals and lyrics it writes itself;
+- an **MP4 music video**: a picture that matches the music's mood, animated in time with the audio (slow camera move, glow that follows the loudness, beat flashes, drifting light).
+
+From Python: `from lia_mini.studio import create`.
+
+## Individual engines
 ```
 pip install -e .
 python -m lia_mini image "calm lake at sunset, snowy mountains" -o lake.png
@@ -42,15 +66,15 @@ Examples: `example_portrait_3d.png` and `example_portrait_anime.png`.
 
 These are stylised, game/illustration-grade people, **not photorealistic**. Photoreal faces need a trained model.
 
-## Template catalog (2,430 scene recipes)
-`src/lia_mini/image/catalog.py` holds 2,430 scene recipes:
-- 1,578 landscapes;
-- 432 people;
-- 224 abstract;
-- 112 space;
-- 84 city.
+## Template catalog (10,560 scene recipes, 22 balanced categories)
+`src/lia_mini/image/catalog.py` holds exactly 480 recipes in each of 22 categories:
+- landscapes: mountains, hills & meadows, deserts, canyons, tropical islands, volcanoes, lakes, oceans & coasts, forests, winter & snow, night skies, storms & weather;
+- space: planets, nebulae & galaxies;
+- cities;
+- abstract: fractals, mandalas & patterns, fluid & marble, crystals & mosaic;
+- people: 3D portraits, painted portraits, anime characters.
 
-A recipe is a prompt plus a seed; the renderer still computes every pixel. No image file, photo or AI-made picture is stored or used. A test plans all of them and checks that no two give the same scene. Render one with `python -m lia_mini image --template 1234`. `docs/catalog_sample.png` shows 30 random ones.
+A recipe is a prompt plus a seed; the renderer still computes every pixel. No image file, photo or AI-made picture is stored or used. A test plans all of them and checks that no two give the same scene. Render one with `python -m lia_mini image --template 1234`.
 
 ## Honest limits
 Code-only synthesis does not reach diffusion-model realism for images, and it will not sound like a studio recording.

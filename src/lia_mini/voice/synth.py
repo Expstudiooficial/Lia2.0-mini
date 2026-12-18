@@ -20,6 +20,8 @@ from .phonemes import DIPH, OBSTRUENT, P, SYLLABIC, vowel_formants
 SR = 44100
 FRAME = 0.005
 NFFT = 2048
+RETURN_PHASE = True
+F0_LOUD = True
 
 
 def _gauss_smooth(x, sigma_frames):
@@ -98,19 +100,30 @@ def build_tracks(segs, total, voice, sing=False, f0=None):
     B = _gauss_smooth(B, 2.0)
 
     AV = np.zeros(n); AH = np.zeros(n); AF = np.zeros(n); NAS = np.zeros(n)
-    CL = np.zeros(n)
+    CL = np.zeros(n); CR = np.zeros(n)
     FR = np.full(n, -1)
     bursts = []
+    tr_final_statement = {s.phrase for s in segs if s.ph in ("_.", "_!")}
+    # audible in-breaths before a new sentence (not before the first)
+    for s in segs:
+        if s.ph in ("_.", "_!", "_?") and s.dur > 0.3 and s.t1 < total - 0.3:
+            a, b = int((s.t0 + 0.35 * s.dur) / FRAME), int((s.t1 - 0.04) / FRAME)
+            if b > a:
+                w = np.sin(np.linspace(0, np.pi, b - a)) ** 1.5
+                AH[a:b] = np.maximum(AH[a:b], voice.breaths * 0.16 * w)
     for i, s in enumerate(real):
         p = P[s.ph]
         a, b = int(s.t0 / FRAME), int(s.t1 / FRAME) + 1
         if s.ph in SYLLABIC:
             AV[a:b] = 1.0 if s.stress != 0 else 0.82
             if s.final and not sing:
-                # phrase-final vowels relax: quieter, breathier
+                # phrase-final vowels relax: quieter, breathier, a touch of
+                # vocal fry at the very end of statements
                 m = np.linspace(0, 1, b - a)
                 AV[a:b] *= 1 - 0.35 * m ** 2
                 AH[a:b] = np.maximum(AH[a:b], 0.12 * m ** 2)
+                if s.phrase in tr_final_statement:
+                    CR[a:b] = voice.creak * np.clip((m - 0.55) / 0.3, 0, 1)
         elif p.kind in ("glide", "liquid", "nasal"):
             AV[a:b] = p.av
             NAS[a:b] = p.nasal
@@ -146,7 +159,8 @@ def build_tracks(segs, total, voice, sing=False, f0=None):
     AF = _gauss_smooth(AF, 1.0)
     NAS = _gauss_smooth(NAS, 4.0)   # nasality spreads into neighbouring vowels
     CL = _gauss_smooth(CL, 0.8)
-    return dict(t=tt, F=F, B=B, AV=AV, AH=AH, AF=AF, FR=FR, NAS=NAS, CL=CL,
+    CR = _gauss_smooth(CR, 2.0)
+    return dict(t=tt, F=F, B=B, AV=AV, AH=AH, AF=AF, FR=FR, NAS=NAS, CL=CL, CR=CR,
                 bursts=bursts, real=real)
 
 
@@ -190,17 +204,19 @@ def voiced(tr, f0_frames, voice, total, seed=0, oq_track=None, tilt_track=None):
     ts = np.arange(ns) / SR
     f0 = np.interp(ts, tf, f0_frames[:len(tf)] if len(f0_frames) >= len(tf) else
                    np.pad(f0_frames, (0, len(tf) - len(f0_frames)), mode="edge"))
-    # jitter: smooth random perturbation of period
+    cr_s = np.interp(ts, tf, tr["CR"])
+    f0 = f0 * (1 - 0.38 * cr_s)                  # fry: low, irregular pulses
     phase = np.cumsum(f0 / SR)
     marks_i = np.nonzero(np.diff(np.floor(phase)) > 0)[0] + 1
     if len(marks_i) == 0:
         return np.zeros(ns), np.zeros(ns)
     frac = (phase[marks_i] - np.floor(phase[marks_i])) / np.maximum(f0[marks_i] / SR, 1e-9)
     tm = (marks_i - frac) / SR
-    tm = tm + voice.jitter * rng.standard_normal(len(tm)) / np.interp(tm, ts, f0) * 0.5
+    crm = np.interp(tm, ts, cr_s)
+    tm = tm + (voice.jitter + 0.06 * crm) * rng.standard_normal(len(tm)) / np.interp(tm, ts, f0) * 0.5
     av = np.interp(tm, tf, tr["AV"])
     keep = av > 0.004
-    tm, av = tm[keep], av[keep]
+    tm, av, crm = tm[keep], av[keep], crm[keep]
     f0m = np.interp(tm, ts, f0)
     Fm = np.stack([np.interp(tm, tf, tr["F"][:, j]) for j in range(3)], 1)
     Bm = np.stack([np.interp(tm, tf, tr["B"][:, j]) for j in range(3)], 1)
@@ -216,6 +232,8 @@ def voiced(tr, f0_frames, voice, total, seed=0, oq_track=None, tilt_track=None):
     tilt = voice.tilt + 5.0 * (1 - np.clip(av, 0, 1)) if tilt_track is None else \
         np.interp(tm, tf, tilt_track)
     amp = av * (1 + voice.shimmer * rng.standard_normal(len(tm)))
+    amp *= np.clip(f0m / voice.base_f0, 0.6, 1.8) ** (0.55 * F0_LOUD)          # louder when higher
+    amp *= 1 - 0.45 * crm * (np.arange(len(tm)) % 2)               # fry: alternating pulses
     out = np.zeros(ns + NFFT + 8)
     freqs = np.fft.rfftfreq(NFFT, 1 / SR)
     z1 = np.exp(-2j * np.pi * freqs / SR)[None, :]
@@ -227,10 +245,15 @@ def voiced(tr, f0_frames, voice, total, seed=0, oq_track=None, tilt_track=None):
         T0 = SR / f0m[sl]
         Te = (oq[sl] * T0)[:, None]
         t = n_idx - fr[:, None]
+        # glottal flow derivative: KLGLOTT88 open phase + exponential return
+        # phase (LF-style) so the closure is fast but not a perfect click
+        ta = (0.018 + 0.03 * voice.breath + 0.02 * oq[sl] - 0.0) [:, None] * T0[:, None]
         g = np.where((t >= 0) & (t < Te), 2 * t / Te - 3 * t * t / (Te * Te), 0.0)
-        # soften the closure a little (return phase)
+        tr_ = t - Te
+        if RETURN_PHASE:
+            g = g + np.where((tr_ >= 0) & (tr_ < T0[:, None] - Te), -np.exp(-tr_ / ta), 0.0)
         X = np.fft.rfft(g, axis=1)
-        X *= (1 + (freqs[None, :] / 1200.0) ** 2) ** (-tilt[sl, None] / 12.0)
+        X *= (1 + (freqs[None, :] / 1200.0) ** 2) ** (-np.maximum(tilt[sl, None] - 2.0 * RETURN_PHASE, 0) / 12.0)
         # stop closure: sound only leaks through the walls (voice bar)
         X *= (1 + (freqs[None, :] / 350.0) ** 2) ** (-1.5 * cl[sl, None])
         H = tract_response(Fm[sl], Bm[sl], voice.F4 * voice.tract, voice.F5 * voice.tract,

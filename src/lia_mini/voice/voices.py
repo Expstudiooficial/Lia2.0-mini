@@ -24,18 +24,20 @@ class Voice:
     vibrato: float = 0.45        # singing vibrato depth (semitones)
     vib_rate: float = 5.4        # singing vibrato rate (Hz)
     room: float = 0.06           # small-room ambience mix
+    creak: float = 0.0           # vocal fry at the end of statements (0..1)
+    breaths: float = 1.0         # audible in-breaths between sentences
 
 
 VOICES = {
     # Lia's flagship voice: warm, slightly breathy young-adult female
     "luna": Voice("luna", base_f0=208, range_st=6.0, femininity=1.0, tract=1.0,
                   F4=4150, F5=4950, oq=0.64, tilt=4.8, breath=0.2, jitter=0.005,
-                  shimmer=0.035, expressive=1.1),
+                  shimmer=0.035, expressive=1.1, creak=0.55),
     "aria": Voice("aria", base_f0=232, range_st=7.0, femininity=1.0, tract=1.04,
-                  F4=4300, F5=5100, oq=0.58, tilt=3.8, breath=0.12, expressive=1.25),
+                  F4=4300, F5=5100, oq=0.58, tilt=3.8, breath=0.12, expressive=1.25, creak=0.3),
     "nova": Voice("nova", base_f0=118, range_st=4.5, femininity=0.0, tract=1.0,
                   F4=3400, F5=4000, oq=0.55, tilt=3.6, breath=0.1, jitter=0.006,
-                  shimmer=0.04, vibrato=0.35),
+                  shimmer=0.04, vibrato=0.35, creak=0.5),
     "orion": Voice("orion", base_f0=96, range_st=4.0, femininity=0.0, tract=0.95,
                    F4=3250, F5=3850, oq=0.5, tilt=3.2, breath=0.08, jitter=0.007,
                    shimmer=0.045, rate=0.95, vibrato=0.3),

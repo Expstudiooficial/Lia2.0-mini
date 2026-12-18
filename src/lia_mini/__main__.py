@@ -23,6 +23,9 @@ def main():
     v.add_argument("--voice", default="luna")
     v.add_argument("--rate", type=float)
     v.add_argument("--seed", type=int, default=0)
+    v.add_argument("--engine", choices=["auto", "code", "neural"], default=None,
+                   help="code = physical voice (no AI); neural = optional Kokoro voice, much more realistic")
+    sub.add_parser("voice-setup", help="download the optional neural voice model (Kokoro, ~340 MB)")
     s = sub.add_parser("song", help="lyrics -> full song with sung vocal (M-1 + V-1)")
     s.add_argument("lyrics", help="lines separated by '/' or newlines")
     s.add_argument("-o", "--out", default="song.wav")
@@ -54,10 +57,14 @@ def main():
         print(res.pop("explanation"))
         for k, v in res.items():
             print(f"  {k}: {v}")
+    elif a.cmd == "voice-setup":
+        from .voice import neural
+        print("installed to", neural.setup())
+        print("neural voice ready" if neural.available() else "also run: pip install kokoro-onnx")
     elif a.cmd == "speak":
         from .voice import speak
         from .common.wavio import write_wav
-        audio = speak(a.text, a.voice, a.seed, a.rate)
+        audio = speak(a.text, a.voice, a.seed, a.rate, a.engine)
         write_wav(a.out, audio)
         print(f"saved {a.out} ({len(audio) / 44100:.1f}s, voice {a.voice})")
     elif a.cmd == "song":

@@ -52,7 +52,26 @@ Checks run so far:
 - The speech example `example_luna_speech.wav` was transcribed almost word for word.
 - `example_luna_song.wav` is Luna singing original lyrics over piano.
 
-Honest note: this is the best code-only design I know: a formant/source-filter model, the same family as classic research synthesizers, made much smoother. It is clear and expressive, but it does **not** sound like ElevenLabs or Gemini Live. Those are neural networks trained on thousands of hours of real voices, and that last step of realism comes from the training.
+Honest note: this is the best code-only design I know: a formant/source-filter model, the same family as classic research synthesizers, made much smoother. It is clear and expressive, but it does **not** sound like ElevenLabs or Gemini Live.
+
+### Why Gemini Live sounds real, and why code alone can't get there
+
+- **It learned from people.** Gemini Live and ElevenLabs are neural networks trained on many thousands of hours of real recorded speech. They don't model the throat with equations; they learned what real voices sound like, including breathing, tiny timing changes, mouth noises and emotion.
+- **Neural audio codecs.** They don't build sound from formulas. They predict compressed "audio tokens" and a neural decoder turns them back into a waveform, so every detail of a real voice is reproduced.
+- **They understand meaning.** Gemini Live is one model that hears, thinks and speaks. It knows *what* it is saying, so it puts stress, pauses and emotion in the right places. A rule-based voice has to guess them from punctuation.
+- **Why it's hard in code:** a real voice has hundreds of things happening at once (vocal-fold irregularities, the shape of the tongue moving every few milliseconds, the cheeks and nose resonating). Nobody has written equations that capture all of that; that knowledge exists only in trained networks.
+
+### Optional neural voice (opt-in, not code-only)
+
+For Gemini-like realism Lia can use **Kokoro-82M**, a small open-source neural TTS model (Apache-2.0), when you ask for it. The default stays the code-only V-1 voice.
+
+```bash
+pip install kokoro-onnx
+python -m lia_mini voice-setup          # downloads ~340 MB of model files
+python -m lia_mini speak "Hi, I'm Luna." --engine neural -o luna.wav
+```
+
+Or set `LIA_VOICE_ENGINE=neural` (or `auto`). Singing always uses V-1.
 
 ## Humans
 `python -m lia_mini image "portrait of a woman with long brown hair, green eyes, red top"` renders a **3D** figure (signed-distance anatomy: jaw, nose, lips, brow, ears, eyes with iris and glint, strand-lit hair, subsurface skin, clothes). Add `painted`, `anime`, `comic` or `illustration` for a **2D** painted or cel/ink version computed from the same per-pixel buffers. Words like `full body`, `bust`, `portrait`, `ponytail`, `bun`, `long/short hair`, colour words next to `hair`/`eyes`, and clothing colours steer it.

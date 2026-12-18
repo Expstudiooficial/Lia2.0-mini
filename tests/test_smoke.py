@@ -38,5 +38,22 @@ class Smoke(unittest.TestCase):
         self.assertLessEqual(np.abs(a).max(), 0.9)
 
 
+    def test_voice_speak_and_g2p(self):
+        from lia_mini.voice import speak
+        from lia_mini.voice.g2p import word_phones
+        self.assertEqual(word_phones("cat"), ["K", "AE1", "T"])
+        self.assertTrue(word_phones("blorptastic"))   # rule fallback, no crash
+        x = speak("Hello there, 42 times?", "luna")
+        self.assertGreater(len(x), 44100)
+        self.assertLessEqual(np.abs(x).max(), 0.9)
+        self.assertGreater(np.sqrt(np.mean(x ** 2)), 0.02)
+
+    def test_voice_sing(self):
+        from lia_mini.voice import sing
+        x = sing("la la love", [(60, 1), (64, 1), (67, 2)], "nova", bpm=120)
+        self.assertGreater(len(x), 44100)
+        self.assertTrue(np.isfinite(x).all())
+
+
 if __name__ == "__main__":
     unittest.main()

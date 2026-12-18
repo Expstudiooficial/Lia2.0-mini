@@ -167,7 +167,7 @@ def _voice_lead(prev, notes):
     return best
 
 
-def compose(style="piano", key="A", bars=16, seed=1):
+def compose(style="piano", key="A", bars=16, seed=1, melody=True):
     S = STYLES[style]
     rng = np.random.default_rng(seed)
     scale = MINOR if S["minor"] else MAJOR
@@ -199,7 +199,7 @@ def compose(style="piano", key="A", bars=16, seed=1):
             tt = t0 + i * 0.5 * beat + (sw * 0.5 * beat if i % 2 else 0) + rng.uniform(-.008, .008)
             events.append((tt, 1.3 * beat, "piano", voicing[k] - 12, (0.34 + 0.1 * (i % 4 == 0) + 0.12 * arc) + rng.uniform(-.03, .03), -0.15))
         # right hand: phrase form, rests, climax octave
-        if 2 <= bar < bars - 2:
+        if melody and 2 <= bar < bars - 2:
             ph = phrases[form[((bar - 2) // 2) % len(form)]]
             second = (bar % 2 == 1)
             for off, d, step in ph:
@@ -215,7 +215,7 @@ def compose(style="piano", key="A", bars=16, seed=1):
                 events.append((tt, d * beat * 1.15, "piano", m_, vel, 0.12))
                 if arc > 0.85 and d >= 1.5:
                     events.append((tt, d * beat * 1.1, "piano", m_ + 12, vel * 0.55, 0.2))
-        elif bar >= bars - 2:
+        elif melody and bar >= bars - 2:
             tone = root + 12 + scale[0 if bar == bars - 1 else 2]
             events.append((t0, 4 * beat, "piano", tone, 0.55, 0.1))
             events.append((t0, 4 * beat, "piano", root + scale[0], 0.5, -0.1))
